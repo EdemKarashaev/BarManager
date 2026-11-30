@@ -129,6 +129,7 @@ export default function OrdersScreen() {
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sharedMode, setSharedMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -204,6 +205,7 @@ export default function OrdersScreen() {
     setBusy(false);
     setContext(null);
     setOrder(null);
+    setSharedMode(false);
     if (draftTimer.current) clearTimeout(draftTimer.current);
     draftTimer.current = null;
     quantitiesRef.current = {};
@@ -233,6 +235,21 @@ export default function OrdersScreen() {
           : { p_week: week },
         );
         if (!active) return;
+
+        const cycleId = result.order.cycle_id ?? activeCycleId;
+
+        if (!cycleId) {
+          throw new Error("Не удалось определить период заказа.");
+        }
+
+        const mode = await ordersRpc<boolean>(
+          "bm_orders_shared_mode",
+          { p_cycle_id: cycleId }
+        );
+
+        if (!active || generation !== live.current) return;
+        setSharedMode(mode === true);
+
         const q = Object.fromEntries(
           result.items.map((i) => [i.product_id, i.quantity]),
         );
@@ -383,8 +400,8 @@ export default function OrdersScreen() {
     id: s.id,
     name: s.name,
     minimum: s.minimum_order_amount,
-    isShared: s.minimum_is_shared === true,
-  })), [catalog.suppliers]);
+    isShared: sharedMode && s.minimum_is_shared === true,
+  })), [catalog.suppliers, sharedMode]);
   const products = useMemo(() => editable
     ? currentProducts
     : orderItems.map((i) => ({
