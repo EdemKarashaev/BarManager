@@ -35,7 +35,7 @@ export function UpdateSettings() {
       ]}
     >
       {loading && (
-        <ActivityIndicator color="#151518" />
+        <ActivityIndicator color="#080809" />
       )}
 
       <Text style={styles.buttonText}>
@@ -225,7 +225,7 @@ export function UpdateSettings() {
 const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: (bmMode === 'light' ? '#FFFFFF' : '#151518'),
+    backgroundColor: (bmMode === 'light' ? '#FFFFFF' : '#080809'),
   },
   content: {
     padding: 16,
@@ -276,7 +276,7 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     opacity: 0.5,
   },
   buttonText: {
-    color: bmMode === 'light' ? '#FFFFFF' : '#151518',
+    color: bmMode === 'light' ? '#FFFFFF' : '#080809',
     fontWeight: '700',
     fontSize: 14,
   },

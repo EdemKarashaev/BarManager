@@ -48,7 +48,7 @@ export default function Root({ children }: PropsWithChildren) {
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
 
-        <meta name="theme-color" content="#151518" />
+        <meta name="theme-color" content="#080809" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta
@@ -65,7 +65,7 @@ export default function Root({ children }: PropsWithChildren) {
 
         <ScrollViewStyleReset />
 
-        <style>{`body { background-color: #151518; }`}</style>
+        <style>{`body { background-color: #080809; }`}</style>
       </head>
 
       <body>

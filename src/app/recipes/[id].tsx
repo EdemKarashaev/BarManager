@@ -1,8 +1,9 @@
+import { RecipePhotoBlock } from '@/components/recipe-photo';
 import { usePermissions } from '@/lib/permissions';
 import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar, Badges, Message, getThemepalette, getThemeui } from '@/components/recipe-ui';
 import { fetchRecipe, recipeError } from '@/lib/recipes';
@@ -12,6 +13,8 @@ import { useAuth } from '@/providers/auth';
 import { RecipeCalculator } from '@/components/recipe-calculator';
 import { canCalculate } from '@/lib/recipe-calculator';
 export default function RecipeScreen() {
+  const { width } = useWindowDimensions();
+  const desktop = width >= 900;
   const { mode: bmMode } = useAppTheme();
   const s = getThemes(bmMode);
   const palette = getThemepalette(bmMode);
@@ -125,18 +128,52 @@ export default function RecipeScreen() {
   const variant = recipe?.variants.find(v => v.id === variantId);
   return <SafeAreaView style={ui.screen}>
     <BackBar title="КАРТОЧКА ТТК" />
-    {loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v+1)} /> : !recipe ? <Message text="Рецептура не найдена или недоступна для вашей роли." action="К каталогу" onPress={() => router.replace('/recipes')} /> : <ScrollView contentContainerStyle={s.content}>
+    {loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v+1)} /> : !recipe ? <Message text="Рецептура не найдена или недоступна для вашей роли." action="К каталогу" onPress={() => router.replace('/recipes')} /> : <ScrollView contentContainerStyle={[
+      s.content,
+      desktop && s.desktopContent,
+    ]}>
       <Text style={ui.eyebrow}>{recipe.category?.name || 'ТТК'}</Text>
       <Text style={ui.title}>{recipe.name || 'Без названия'}</Text>
       <Badges recipe={recipe} />
+      {desktop && (
+        <View style={{ gap: 8, marginBottom: 4 }}>
+      
+      <View style={s.variants}>{recipe.variants.map(v => <Pressable key={v.id} accessibilityRole="button" accessibilityState={{ selected: v.id === variantId }} onPress={() => setVariantId(v.id)} style={[s.variant, v.id === variantId && s.selected]}><Text style={ui.text}>{v.name}</Text></Pressable>)}</View>
+      {variant && variant.name !== formatAmount(variant.yield_amount, variant.yield_unit) && <Text style={ui.body}>Выход: {formatAmount(variant.yield_amount, variant.yield_unit)}</Text>}
+        </View>
+      )}
+      <View style={[
+        s.recipeLayout,
+        desktop && s.desktopLayout,
+      ]}>
+        <View style={[
+          s.photoColumn,
+          desktop && s.desktopPhotoColumn,
+        ]}>
+          <RecipePhotoBlock
+            key={`${session?.user.id}:${staff?.roleId}:${recipe.id}`}
+            desktop={desktop}
+            recipeId={recipe.id}
+            offline={offline || authOffline}
+          />
+        </View>
+
+        <View style={[
+          s.recipeColumn,
+          desktop && s.desktopRecipeColumn,
+        ]}>
       {offline && <Text style={{
         color: (bmMode === 'light' ? '#B00020' : '#C7A56B'),
         fontSize: 12,
       }}>Сохранённая версия ТТК</Text>}
       {!!recipe.description && <Text style={ui.body}>{recipe.description}</Text>}
+      {!desktop && (
+        <View style={{ gap: 10 }}>
       <Text style={s.heading}>Выход и порция</Text>
       <View style={s.variants}>{recipe.variants.map(v => <Pressable key={v.id} accessibilityRole="button" accessibilityState={{ selected: v.id === variantId }} onPress={() => setVariantId(v.id)} style={[s.variant, v.id === variantId && s.selected]}><Text style={ui.text}>{v.name}</Text></Pressable>)}</View>
       {variant && <Text style={ui.body}>Выход: {formatAmount(variant.yield_amount, variant.yield_unit)}</Text>}
+        </View>
+      )}
       {recipe.recipe_type === 'prep' && variant &&
         canRead('prep_calculator') && canCalculate(variant) ? (
           <RecipeCalculator
@@ -164,15 +201,49 @@ export default function RecipeScreen() {
         {!steps.length && !recipe.preparation_method && <Text style={ui.body}>Технология пока не заполнена.</Text>}
       </View>
       {!!recipe.serving_notes && <View style={s.panel}><Text style={s.heading}>Подача</Text><Text style={ui.body}>{recipe.serving_notes}</Text></View>}
+        </View>
+      </View>
     </ScrollView>}
   </SafeAreaView>;
 }
 const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
+  desktopContent: {
+    width: '100%',
+    maxWidth: 1400,
+    alignSelf: 'center',
+    paddingHorizontal: 36,
+    paddingTop: 24,
+  },
+  recipeLayout: {
+    flexDirection: 'column',
+    gap: 16,
+  },
+  desktopLayout: {
+    flexDirection: 'row-reverse',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  photoColumn: {
+    width: '100%',
+  },
+  desktopPhotoColumn: {
+    width: 400,
+    flexShrink: 0,
+  },
+  recipeColumn: {
+    gap: 15,
+    minWidth: 0,
+  },
+  desktopRecipeColumn: {
+    flex: 1,
+  },
   content: { padding: 22, paddingBottom: 40, gap: 15 }, loading: { padding: 40 },
   heading: { color: getThemepalette(bmMode).text, fontWeight: '600', fontSize: 20, marginTop: 5 },
   variants: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, variant: { borderWidth: 1, borderColor: getThemepalette(bmMode).border, padding: 14, borderRadius: 10 }, selected: { borderColor: (bmMode === 'light' ? '#D99BA1' : '#C45C63'), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#413035') },
-  panel: { backgroundColor: getThemepalette(bmMode).panel, padding: 18, borderRadius: 14, gap: 14 },
-  item: { flexDirection: 'row', gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: getThemepalette(bmMode).border },
+  panel: { backgroundColor: getThemepalette(bmMode).panel, padding: 18, borderRadius: 12, gap: 10,
+    borderWidth: 1,
+    borderColor: getThemepalette(bmMode).border },
+  item: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: getThemepalette(bmMode).border },
   amount: { color: getThemepalette(bmMode).text, fontSize: 14, textAlign: 'right', maxWidth: '38%', lineHeight: 21, fontVariant: ['tabular-nums'] },
   note: { fontSize: 12, lineHeight: 18, color: getThemepalette(bmMode).muted }, link: { color: (bmMode === 'light' ? '#B00020' : '#EE9EA4'), fontSize: 13, paddingVertical: 7 },
   step: { flexDirection: 'row', gap: 12 }, number: { color: (bmMode === 'light' ? '#B00020' : '#EE9EA4'), fontSize: 17, fontWeight: '700', paddingTop: 2 },

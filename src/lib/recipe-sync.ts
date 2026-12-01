@@ -1,3 +1,4 @@
+import { syncRecipePhotos } from './recipe-photo-sync';
 import {
   cacheGeneration,
   withCacheLock,
@@ -6,6 +7,7 @@ import { fetchRecipes, fetchRecipeSteps } from './recipes';
 import {
   readRecipeCache,
   writeRecipeCache,
+  pruneRecipePhotoCache,
   type RecipeSnapshot,
 } from './recipe-cache';
 
@@ -70,11 +72,47 @@ export async function syncRecipes(
         generation !== cacheGeneration(userId)
       ) return false;
 
+      const previous = await readRecipeCache(
+        userId,
+        roleId,
+      );
+
+      if (
+        signal.aborted ||
+        generation !== cacheGeneration(userId)
+      ) return false;
+
       await writeRecipeCache(snapshot);
+
+      await pruneRecipePhotoCache(
+        previous,
+        snapshot,
+      ).catch(() => {});
       return true;
     });
   } catch {
     // Online recipes remain available if storage fails.
+  }
+
+  if (
+    persisted &&
+    !signal.aborted &&
+    generation === cacheGeneration(userId)
+  ) {
+    void syncRecipePhotos(
+      userId,
+      roleId,
+      publicRecipes.map(recipe => recipe.id),
+      generation,
+      signal,
+    ).catch(error => {
+      if (!signal.aborted) {
+        console.warn(
+          'Recipe photo synchronization:',
+          error,
+        );
+      }
+    });
   }
 
   return {

@@ -86,7 +86,7 @@ const ProductRow = memo(function ProductRow({ product: p, supplierName, quantity
             style={{ width: 43, height: 34, padding: 0, color: (bmMode === 'light' ? '#111111' : '#fff'), textAlign: 'center', fontSize: 14 }} />
           <Pressable accessibilityRole="button" accessibilityLabel={`Увеличить количество: ${p.name}`}
             disabled={!editable || busy} onPress={() => onStep(p.id, 1)}
-            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'light' ? '#FCE7E9' : '#75444f') }}>
+            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'light' ? '#FCE7E9' : '#D71920') }}>
             <Text style={{ color: (bmMode === 'light' ? '#111111' : '#fff'), fontSize: 21 }}>+</Text>
           </Pressable>
         </View>
@@ -774,7 +774,7 @@ export default function OrdersScreen() {
             backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202226"),
             borderRadius: 14,
             borderWidth: 1,
-            borderColor: (bmMode === 'light' ? '#DDDDDD' : "#45454A"),
+            borderColor: (bmMode === 'light' ? '#DDDDDD' : "#36363B"),
             padding: 20,
             gap: 14,
           }}>
@@ -819,7 +819,7 @@ export default function OrdersScreen() {
                } else {
                  router.dismissTo("/home");
                }
-             }} disabled={busy || loading || exitAfterSave} style={{ paddingVertical: 5, paddingHorizontal: 8, borderRadius: 7, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#75444f") }}>
+             }} disabled={busy || loading || exitAfterSave} style={{ paddingVertical: 5, paddingHorizontal: 8, borderRadius: 7, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920") }}>
              <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 13 }}>{historyOpen ? "‹ Назад" : "‹ Главная"}</Text>
            </Pressable>
            <Text style={[os.title, { fontSize: 20 }]}>{historyOpen ? "История заказов" : "Заказы"}</Text>
@@ -933,7 +933,7 @@ export default function OrdersScreen() {
                       borderRadius: 8,
                       borderWidth: 2,
                       borderColor: choices[id] === side
-                        ? "#C7A56B" : "#45454A",
+                        ? "#C7A56B" : "#36363B",
                       backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292B2E"),
                     }}
                   >
@@ -987,14 +987,14 @@ export default function OrdersScreen() {
                    </Pressable>
                  </View>
                  {confirmClear && editable && (
-                   <View style={[os.card, { padding: 12, gap: 9, borderWidth: 1, borderColor: (bmMode === 'light' ? '#D99BA1' : "#75444f") }]}>
+                   <View style={[os.card, { padding: 12, gap: 9, borderWidth: 1, borderColor: (bmMode === 'light' ? '#D99BA1' : "#D71920") }]}>
                      <Text style={os.heading}>Очистить заказ?</Text>
                      <Text style={os.muted}>Все количества товаров в заказе этого ресторана за выбранную неделю будут удалены. Действие нельзя отменить автоматически.</Text>
                      <View style={{ flexDirection: "row", gap: 8 }}>
                        <Pressable onPress={() => setConfirmClear(false)} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#303035"), borderRadius: 8, alignItems: "center" }}>
                          <Text style={os.text}>Отмена</Text>
                        </Pressable>
-                       <Pressable onPress={() => void clearOrder()} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#75444f"), borderRadius: 8, alignItems: "center" }}>
+                       <Pressable onPress={() => void clearOrder()} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920"), borderRadius: 8, alignItems: "center" }}>
                          <Text style={os.text}>Да, очистить</Text>
                        </Pressable>
                      </View>
@@ -1067,11 +1067,11 @@ export default function OrdersScreen() {
              {editable ? (
                <View style={{ flexDirection: "row", gap: 7 }}>
                  <Pressable disabled={busy} onPress={() => void save()}
-                   style={{ flex: 1, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#75444f"), paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
+                   style={{ flex: 1, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920"), paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
                    <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 12, fontWeight: "600" }}>{busy ? "Сохраняем…" : "Сохранить"}</Text>
                  </Pressable>
                  <Pressable disabled={busy || !check.canSubmit || unavailable} onPress={() => void save(true)}
-                   style={{ flex: 1.5, backgroundColor: busy || !check.canSubmit || unavailable ? "#51494d" : "#75444f", paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
+                   style={{ flex: 1.5, backgroundColor: busy || !check.canSubmit || unavailable ? "#51494d" : "#D71920", paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
                    <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 12, fontWeight: "600" }}>Отправить администратору</Text>
                  </Pressable>
                </View>

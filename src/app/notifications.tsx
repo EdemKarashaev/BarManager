@@ -98,13 +98,13 @@ export default function NotificationsScreen() {
               {u.busy && (
                 <ActivityIndicator
                   color={mode === 'light'
-                    ? '#FFFFFF' : '#151518'}
+                    ? '#FFFFFF' : '#080809'}
                 />
               )}
 
               <Text style={{
                 color: mode === 'light'
-                  ? '#FFFFFF' : '#151518',
+                  ? '#FFFFFF' : '#080809',
                 fontWeight: '700',
               }}>
                 {u.busy

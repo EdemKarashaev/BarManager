@@ -30,7 +30,7 @@ export default function ExploreScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#151518',
+    backgroundColor: '#080809',
     padding: 20,
   },
   backButton: {

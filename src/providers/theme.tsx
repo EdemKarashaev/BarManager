@@ -14,14 +14,14 @@ const STORAGE_KEY = 'bm:appearance:theme';
 
 export const palettes = {
   dark: {
-    background: '#151518',
-    surface: '#252529',
-    input: '#292B30',
+    background: '#080809',
+    surface: '#171719',
+    input: '#202023',
     text: '#FFFFFF',
     muted: '#AAAAAA',
-    border: '#45454A',
+    border: '#36363B',
     accent: '#C7A56B',
-    primary: '#75444F',
+    primary: '#D71920',
     onPrimary: '#FFFFFF',
     error: '#EE9EA4',
     success: '#65B88A',

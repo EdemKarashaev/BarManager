@@ -1,4 +1,8 @@
 import {
+  useRecipePhotoNotifications,
+  RecipePhotoNotificationList,
+} from "@/providers/recipe-photo-notifications";
+import {
   useOrderNotifications,
 } from "@/providers/order-notifications";
 import { OrderNotificationList } from "@/components/order-notification-list";
@@ -146,7 +150,7 @@ export default function HomeScreen() {
   
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const appVersion = Constants.expoConfig?.version ?? '—';
+  const appVersion = APP_VERSION;
   const releaseChannel = Constants.expoConfig?.extra?.releaseChannel ?? 'beta';
   const [activeTab, setActiveTab] = useState<Tab>('menu');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -205,8 +209,10 @@ export default function HomeScreen() {
   } = useOrderNotifications();
 
   const requestCount = staffAllowed ? pendingCount : 0;
+  const photoNotifications = useRecipePhotoNotifications();
+
   const notificationCount =
-    requestCount + orderNotificationCount + (u.available ? 1 : 0);
+    requestCount + orderNotificationCount + photoNotifications.count + (u.available ? 1 : 0);
 
 
   const sectionKeys: Record<Route, string> = {
@@ -306,7 +312,7 @@ export default function HomeScreen() {
             alignItems: 'center',
           }}>
           <Text style={{
-            color: '#151518',
+            color: '#080809',
             fontWeight: '700',
           }}>Проверить подключение</Text>
         </Pressable>
@@ -639,6 +645,10 @@ if (route === 'transfers') {
                 showsVerticalScrollIndicator={false}
               >
 
+              {photoNotifications.items.length > 0 && (
+                <RecipePhotoNotificationList />
+              )}
+
               {orderNotifications.length > 0 && (
                 <OrderNotificationList
                   key={notificationUserId}
@@ -759,13 +769,13 @@ if (route === 'transfers') {
                     {u.busy && (
                       <ActivityIndicator
                         color={mode === 'light'
-                          ? '#FFFFFF' : '#151518'}
+                          ? '#FFFFFF' : '#080809'}
                       />
                     )}
 
                     <Text style={{
                       color: mode === 'light'
-                        ? '#FFFFFF' : '#151518',
+                        ? '#FFFFFF' : '#080809',
                       fontWeight: '700',
                       fontSize: 14,
                     }}>
@@ -775,7 +785,7 @@ if (route === 'transfers') {
                     </Text>
                   </Pressable>
                 </>
-              ) : requestCount === 0 && orderNotifications.length === 0 ? (
+              ) : requestCount === 0 && orderNotifications.length === 0 && photoNotifications.items.length === 0 ? (
                 <View style={{
                   alignItems: 'center',
                   paddingVertical: 20,

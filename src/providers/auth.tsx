@@ -92,6 +92,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (!alive || generation !== cacheGeneration(userId)) return;
 
         if (previous && previous.roleId !== staff.roleId) {
+          invalidateCache(userId);
           await clearRecipeCache(userId);
         }
 

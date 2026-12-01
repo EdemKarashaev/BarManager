@@ -1,3 +1,7 @@
+import {
+  clearRecipePhotoCache,
+  removeCachedRecipePhoto,
+} from './recipe-photo-cache';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import type { Recipe, RecipeStep } from './recipe-model';
@@ -117,13 +121,73 @@ export async function writeRecipeCache(
 export async function clearRecipeCache(
   userId: string,
 ): Promise<void> {
-  for (const roleId of [1, 2, 3]) {
-    const k = key(userId, roleId);
+  const userPrefix = `${PREFIX}${userId}:`;
 
+  try {
     if (Platform.OS === 'web') {
-      await webWrite(k, null);
+      const db = await openDatabase();
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE, 'readwrite');
+          const store = tx.objectStore(STORE);
+          const request = store.openCursor();
+
+          request.onsuccess = () => {
+            const cursor = request.result;
+
+            if (!cursor) return;
+
+            if (
+              typeof cursor.key === 'string' &&
+              cursor.key.startsWith(userPrefix)
+            ) {
+              cursor.delete();
+            }
+
+            cursor.continue();
+          };
+
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
     } else {
-      await AsyncStorage.removeItem(k);
+      const keys = await AsyncStorage.getAllKeys();
+
+      const selected = keys.filter(
+        k => k.startsWith(userPrefix)
+      );
+
+      if (selected.length) {
+        await AsyncStorage.multiRemove(selected);
+      }
+    }
+  } finally {
+    await clearRecipePhotoCache(userId);
+  }
+}
+
+export async function pruneRecipePhotoCache(
+  previous: RecipeSnapshot | null,
+  next: RecipeSnapshot,
+): Promise<void> {
+  if (!previous) return;
+
+  const allowed = new Set(
+    next.recipes.map(recipe => recipe.id)
+  );
+
+  for (const recipe of previous.recipes) {
+    if (!allowed.has(recipe.id)) {
+      await removeCachedRecipePhoto(
+        next.userId,
+        next.roleId,
+        recipe.id,
+      );
     }
   }
 }

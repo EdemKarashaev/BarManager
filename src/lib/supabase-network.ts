@@ -16,6 +16,7 @@ async function healthCheck(
   timeout: number
 ): Promise<boolean> {
   const controller = new AbortController();
+
   const timer = setTimeout(
     () => controller.abort(),
     timeout
@@ -67,6 +68,7 @@ async function chooseRoute(
 
       if (!proxy) {
         activeRoute = null;
+
         throw new Error(
           'Нет подключения к серверу Bar Manager'
         );
@@ -77,7 +79,10 @@ async function chooseRoute(
 
     checkedAt = Date.now();
 
-    console.info('[BarManager] Network:', activeRoute);
+    console.info(
+      '[BarManager] Network:',
+      activeRoute
+    );
 
     return activeRoute;
   })();
@@ -107,7 +112,13 @@ export function createSupabaseFetch(
       return nativeFetch(input, init);
     }
 
-    if (!/^\/(auth|rest)\/v1(?:\/|$)/.test(url.pathname)) {
+    const isStorage =
+      /^\/storage\/v1(?:\/|$)/.test(url.pathname);
+
+    const isApi =
+      /^\/(auth|rest)\/v1(?:\/|$)/.test(url.pathname);
+
+    if (!isApi && !isStorage) {
       return nativeFetch(input, init);
     }
 
@@ -119,38 +130,62 @@ export function createSupabaseFetch(
       }
 
       const proxyUrl = new URL(PROXY_URL);
-      proxyUrl.searchParams.set('path', url.pathname);
+
+      proxyUrl.searchParams.set(
+        'path',
+        url.pathname
+      );
 
       url.searchParams.forEach((value, name) => {
-        proxyUrl.searchParams.append(name, value);
+        if (name !== 'path') {
+          proxyUrl.searchParams.append(name, value);
+        }
       });
 
       const request = new Request(input, init);
       const headers = new Headers(request.headers);
-      const authorization = headers.get('authorization');
+
+      const authorization =
+        headers.get('authorization');
 
       if (authorization) {
-        headers.set('x-bm-authorization', authorization);
+        headers.set(
+          'x-bm-authorization',
+          authorization
+        );
+
         headers.delete('authorization');
       }
 
       const method = request.method.toUpperCase();
 
-      return await nativeFetch(proxyUrl.toString(), {
-        method,
-        headers,
-        body:
-          method === 'GET' || method === 'HEAD'
-            ? undefined
-            : await request.text(),
-        signal: request.signal,
-      });
+      let body: BodyInit | undefined;
+
+      if (method !== 'GET' && method !== 'HEAD') {
+        if (isStorage) {
+          // Фотографии передаём как бинарные данные.
+          body = await request.arrayBuffer();
+        } else {
+          // Сохраняем прежнюю обработку JSON.
+          body = await request.text();
+        }
+      }
+
+      return await nativeFetch(
+        proxyUrl.toString(),
+        {
+          method,
+          headers,
+          body,
+          signal: request.signal,
+        }
+      );
+
     } catch (error) {
       activeRoute = null;
       checkedAt = 0;
 
-      // Не повторяем запрос автоматически:
-      // операция записи могла уже выполниться.
+      // Не повторяем операции записи автоматически.
       throw error;
     }
   };

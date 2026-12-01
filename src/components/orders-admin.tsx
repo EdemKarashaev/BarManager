@@ -96,7 +96,7 @@ function AdminQuantityCell({
         keyboardType="decimal-pad"
         selectTextOnFocus
         editable={!disabled && !saving}
-        style={{ color: bmMode === 'light' ? '#111111' : (disabled ? '#888' : '#fff'), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, textAlign: "center", minHeight: 34, padding: 3 }}
+        style={{ color: bmMode === 'light' ? '#111111' : (disabled ? '#888' : '#fff'), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, textAlign: "center", minHeight: 34, padding: 3 }}
       />
     </View>
   );
@@ -157,7 +157,7 @@ function CatalogAmountCell({
         placeholder="Не задано"
         placeholderTextColor={(bmMode === 'light' ? '#666666' : "#888")}
         editable={!disabled && !saving}
-        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: "center" }}
+        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: "center" }}
       />
     </View>
   );
@@ -194,7 +194,7 @@ function SupplierDropdown({
         accessibilityLabel={`Поставщик для ${productName}: ${currentName}`}
         disabled={disabled}
         onPress={() => setOpen(true)}
-        style={{ minHeight: 38, borderWidth: 1, borderColor: (bmMode === 'light' ? '#DDDDDD' : "#505056"), borderRadius: 6, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}
+        style={{ minHeight: 38, borderWidth: 1, borderColor: (bmMode === 'light' ? '#DDDDDD' : "#505056"), borderRadius: 6, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}
       >
         <Text numberOfLines={1} style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), flex: 1 }}>{currentName}</Text>
         <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b") }}>▾</Text>
@@ -680,7 +680,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Предыдущий ресторан"
                   disabled={androidLocationIndex === 0 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.max(0, index - 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>‹</Text>
                 </TouchableOpacity>
@@ -692,7 +692,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Следующий ресторан"
                   disabled={androidLocationIndex >= context.locations.length - 1 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.min(context.locations.length - 1, index + 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>›</Text>
                 </TouchableOpacity>
@@ -887,7 +887,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Предыдущий ресторан"
                   disabled={androidLocationIndex === 0 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.max(0, index - 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>‹</Text>
                 </TouchableOpacity>
@@ -899,7 +899,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Следующий ресторан"
                   disabled={androidLocationIndex >= context.locations.length - 1 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.min(context.locations.length - 1, index + 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>›</Text>
                 </TouchableOpacity>

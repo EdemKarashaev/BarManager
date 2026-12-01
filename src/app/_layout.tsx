@@ -1,4 +1,7 @@
 import {
+  RecipePhotoNotificationsProvider,
+} from "@/providers/recipe-photo-notifications";
+import {
   OrderNotificationsProvider,
 } from "@/providers/order-notifications";
 import { RegistrationWaiting } from '@/components/registration-waiting';
@@ -77,7 +80,7 @@ function Routes() {
               }}
               style={{ backgroundColor: colors.accent, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 }}
             >
-              <Text style={{ color: mode === 'dark' ? '#151518' : colors.onPrimary, fontWeight: '700' }}>Повторить</Text>
+              <Text style={{ color: mode === 'dark' ? '#080809' : colors.onPrimary, fontWeight: '700' }}>Повторить</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -121,6 +124,10 @@ function Routes() {
       <Stack.Protected guard={!!session && !!staff && ready && canRead('recipes')}>
         <Stack.Screen name="recipes/index" />
         <Stack.Screen name="recipes/[id]" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={!!session && !!staff?.isAdmin && ready && !offline && canManage('recipes')}>
+        <Stack.Screen name="admin/recipe-photos" />
       </Stack.Protected>
 
       <Stack.Protected guard={!!session && !!staff && !offline && canRead('transfers')}>
@@ -313,7 +320,7 @@ function WebUpdateNotice() {
             }}
           >
             <Text style={{
-              color: mode === 'dark' ? '#151518' : colors.onPrimary,
+              color: mode === 'dark' ? '#080809' : colors.onPrimary,
               fontWeight: '700',
             }}>
               Обновить
@@ -334,7 +341,9 @@ export default function RootLayout() {
           <View style={{ flex: 1 }}>
             <WebUpdateNotice />
             <OrderNotificationsProvider>
-              <Routes />
+              <RecipePhotoNotificationsProvider>
+                <Routes />
+              </RecipePhotoNotificationsProvider>
             </OrderNotificationsProvider>
           </View>
         </UpdateProvider></PermissionsProvider>

@@ -50,7 +50,7 @@ export function OrderProductCreate({
 
   const inputStyle = {
     color: (bmMode === 'light' ? '#111111' : "#FFFFFF"),
-    backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"),
+    backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"),
     borderColor: (bmMode === 'light' ? '#DDDDDD' : "#505056"),
     borderWidth: 1,
     borderRadius: 8,
@@ -211,7 +211,7 @@ export function OrderProductCreate({
                       borderWidth: 1,
                       borderColor: category === c
                         ? "#C7A56B" : "#505056",
-                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"),
+                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"),
                     }}
                   >
                     <Text style={{
@@ -256,7 +256,7 @@ export function OrderProductCreate({
                       borderWidth: 1,
                       borderColor: supplier === s.id
                         ? "#C7A56B" : "#505056",
-                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"),
+                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"),
                     }}
                   >
                     <Text style={{

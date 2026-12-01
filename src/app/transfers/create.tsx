@@ -34,7 +34,7 @@ type CartItem = {
 };
 
 const makeThemeC = (bmMode: ThemeMode) => ({
-  bg: (bmMode === 'light' ? '#FFFFFF' : '#151518'),
+  bg: (bmMode === 'light' ? '#FFFFFF' : '#080809'),
   card: (bmMode === 'light' ? '#F5F5F5' : '#242428'),
   red: (bmMode === 'light' ? '#B00020' : '#CC0014'),
   white: (bmMode === 'light' ? '#111111' : '#FFFFFF'),

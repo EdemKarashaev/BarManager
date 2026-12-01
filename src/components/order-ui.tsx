@@ -2,14 +2,14 @@ import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 const makeThemeos = (bmMode: ThemeMode) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: (bmMode === 'light' ? '#FFFFFF' : '#151518') },
+  screen: { flex: 1, backgroundColor: (bmMode === 'light' ? '#FFFFFF' : '#080809') },
   content: { padding: 18, gap: 12, paddingBottom: 36 },
   text: { color: (bmMode === 'light' ? '#111111' : '#F4F1ED'), fontSize: 15 },
   muted: { color: (bmMode === 'light' ? '#666666' : '#B3B1BA'), fontSize: 13 },
   title: { color: (bmMode === 'light' ? '#111111' : '#F4F1ED'), fontSize: 25, fontWeight: '700' },
   heading: { color: (bmMode === 'light' ? '#111111' : '#F4F1ED'), fontSize: 18, fontWeight: '600' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  card: { backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#222226'), padding: 16, borderRadius: 14, gap: 10, marginBottom: 10 },
+  card: { backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#171719'), padding: 16, borderRadius: 14, gap: 10, marginBottom: 10 },
   input: { borderWidth: 1, borderColor: (bmMode === 'light' ? '#DDDDDD' : '#59545B'), borderRadius: 10, padding: 12, color: (bmMode === 'light' ? '#111111' : '#FFF'), minHeight: 46, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#1C1B20') },
   button: { backgroundColor: (bmMode === 'light' ? '#CC0014' : '#713F4A'), padding: 13, borderRadius: 10, minHeight: 46, justifyContent: 'center', alignItems: 'center' },
   disabled: { opacity: 0.4 },

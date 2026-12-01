@@ -2,7 +2,7 @@ import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { statusColors, statusLabels, type Recipe } from '@/lib/recipe-model';
-const makeThemepalette = (bmMode: ThemeMode) => ({ bg: (bmMode === 'light' ? '#FFFFFF' : '#151518'), panel: (bmMode === 'light' ? '#F5F5F5' : '#222226'), border: (bmMode === 'light' ? '#DDDDDD' : '#38383F'), text: (bmMode === 'light' ? '#111111' : '#F5F3F0'), muted: (bmMode === 'light' ? '#666666' : '#ADAAB4'), red: (bmMode === 'light' ? '#B00020' : '#D64048') });
+const makeThemepalette = (bmMode: ThemeMode) => ({ bg: (bmMode === 'light' ? '#FFFFFF' : '#080809'), panel: (bmMode === 'light' ? '#F5F5F5' : '#171719'), border: (bmMode === 'light' ? '#DDDDDD' : '#36363B'), text: (bmMode === 'light' ? '#111111' : '#F5F3F0'), muted: (bmMode === 'light' ? '#666666' : '#ADAAB4'), red: (bmMode === 'light' ? '#B00020' : '#F0444B') });
 const themeCachepalette = { dark: makeThemepalette('dark'), light: makeThemepalette('light') };
 export const getThemepalette = (mode: ThemeMode) => themeCachepalette[mode];
 

@@ -147,7 +147,26 @@ export default function RecipesScreen() {
   const reset = () => { setQuery(''); setCategory(''); setFilter('all'); };
   return <SafeAreaView style={ui.screen}>
     <BackBar title="СПРАВОЧНИК" />
-    <View style={s.header}><Text style={s.title}>Технологические карты</Text></View>
+    <View style={s.header}>
+      <Text style={s.title}>Технологические карты</Text>
+      {canEdit && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/admin/recipe-photos')}
+          style={{
+            alignSelf: 'flex-start',
+            borderWidth: 1,
+            borderColor: palette.border,
+            backgroundColor: palette.panel,
+            borderRadius: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 9,
+          }}
+        >
+          <Text style={s.chipText}>Фотографии</Text>
+        </Pressable>
+      )}
+    </View>
     <View style={s.search}>
       <TextInput accessibilityLabel="Поиск ТТК по названию и ингредиентам" placeholder="Название или ингредиент" placeholderTextColor={palette.muted} value={query} onChangeText={setQuery} autoCorrect={false} style={s.input} returnKeyType="search" />
       {!!query && <Pressable accessibilityRole="button" accessibilityLabel="Очистить поиск" onPress={() => setQuery('')} style={s.clear}><Text style={ui.text}>×</Text></Pressable>}
