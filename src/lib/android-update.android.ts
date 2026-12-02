@@ -22,6 +22,7 @@ Notifications.setNotificationHandler({
     const type = notification.request.content.data?.type;
 
     const isAdminEvent =
+      type === 'staff_notification' ||
       type === 'registration_request' ||
       type === 'recipe_photo_submitted';
 
