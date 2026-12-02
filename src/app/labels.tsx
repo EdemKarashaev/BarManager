@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/providers/theme';
+import { StorageEditor } from '@/components/storage-editor';
 import { useAuth } from '@/providers/auth';
 import { usePermissions } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
@@ -65,7 +66,13 @@ import {
 export default function LabelsScreen() {
   const { colors } = useAppTheme();
   const { staff, session, offline } = useAuth();
-  const { ready, canRead } = usePermissions();
+  const { ready, canRead, canManage } = usePermissions();
+
+  const canAddNorm =
+    !!staff?.isAdmin &&
+    ready &&
+    canManage('storage') &&
+    !offline;
 
   const allowed =
     ready &&
@@ -86,6 +93,7 @@ export default function LabelsScreen() {
   const [normId, setNormId] = useState<number | null>(null);
   const [normQuery, setNormQuery] = useState('');
   const [normOpen, setNormOpen] = useState(false);
+  const [normEditorOpen, setNormEditorOpen] = useState(false);
 
   const [manual, setManual] = useState(false);
   const [duration, setDuration] = useState('');
@@ -573,6 +581,12 @@ export default function LabelsScreen() {
             <View style={panel}>
               <Text style={heading}>4. Нормы хранения</Text>
 
+              {canAddNorm && chip(
+                '+ Добавить норму хранения',
+                false,
+                () => setNormEditorOpen(true)
+              )}
+
               {chip(
                 norm?.product_name || 'Выбрать норму',
                 !!norm,
@@ -775,6 +789,27 @@ export default function LabelsScreen() {
           </>}
         </>}
       </ScrollView>
+
+      {normEditorOpen && canAddNorm && (
+        <StorageEditor
+          item={null}
+          initialName={name}
+          onClose={() => setNormEditorOpen(false)}
+          onSaved={saved => {
+            if (saved) {
+              setNorms(previous => [
+                ...previous.filter(n => n.id !== saved.id),
+                saved,
+              ]);
+              setNormId(saved.id);
+              setNormOpen(false);
+              setManual(false);
+              setDuration('');
+            }
+            setNormEditorOpen(false);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

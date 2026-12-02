@@ -18,7 +18,8 @@ import type { StorageNorm } from '@/lib/storage-rules';
 type Props = {
   item: StorageNorm | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (saved?: StorageNorm) => void;
+  initialName?: string;
 };
 
 const fields: {
@@ -59,14 +60,14 @@ const fields: {
 ];
 
 export function StorageEditor({
-  item, onClose, onSaved,
+  item, onClose, onSaved, initialName,
 }: Props) {
   const { colors } = useAppTheme();
   const { staff, offline } = useAuth();
   const { ready, canManage } = usePermissions();
 
   const [form, setForm] = useState<StorageNormInput>({
-    product_name: item?.product_name ?? '',
+    product_name: item?.product_name ?? initialName ?? '',
     category: item?.category ?? '',
     shelf_life: item?.shelf_life ?? '',
     temperature: item?.temperature ?? '',
@@ -103,10 +104,10 @@ export function StorageEditor({
     setError('');
 
     try {
-      await saveStorageNorm(
+      const saved = await saveStorageNorm(
         supabase, form, item?.id,
       );
-      onSaved();
+      onSaved(saved);
     } catch (e) {
       setError(
         e && typeof e === 'object' && 'message' in e
