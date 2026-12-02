@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabase';
 import { matchesStorage, storageValue, type StorageNorm } from '@/lib/storage-rules';
 import { fetchStorageNorms, storageError } from '@/lib/storage-api';
 import { useAuth } from '@/providers/auth';
+import { usePermissions } from '@/lib/permissions';
+import { StorageEditor } from '@/components/storage-editor';
 const makeThemeC = (bmMode: ThemeMode) => ({ bg:(bmMode === 'light' ? '#FFFFFF' : '#080809'), panel:(bmMode === 'light' ? '#F5F5F5' : '#171719'), border:(bmMode === 'light' ? '#DDDDDD' : '#36363B'), text:(bmMode === 'light' ? '#111111' : '#F5F3F0'), muted:(bmMode === 'light' ? '#666666' : '#ADAAB4'), accent:(bmMode === 'light' ? '#B00020' : '#F0444B') });
 const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light') };
 const getThemeC = (mode: ThemeMode) => themeCacheC[mode];
@@ -16,7 +18,10 @@ export default function StorageScreen() {
   const C = getThemeC(bmMode);
   const s = getThemes(bmMode);
 
-  const { staff, session, loading: authLoading } = useAuth();
+  const { staff, session, offline, loading: authLoading } = useAuth();
+  const { ready, canManage } = usePermissions();
+  const canEdit = !!staff?.isAdmin && ready && canManage('storage') && !offline;
+  const [editor, setEditor] = useState<{item: StorageNorm | null} | null>(null);
   const [query,setQuery] = useState('');
   const [category,setCategory] = useState('');
   const [rows,setRows] = useState<StorageNorm[]>([]);
@@ -44,6 +49,23 @@ export default function StorageScreen() {
   return <SafeAreaView style={s.screen}>
     <View style={s.bar}><Pressable accessibilityRole="button" accessibilityLabel="Назад" style={s.touch} onPress={()=>router.canGoBack()?router.back():router.replace('/home')}><Text style={s.buttonText}>‹ Назад</Text></Pressable><Text style={s.eyebrow}>СПРАВОЧНИК БАРА</Text></View>
     <View style={s.heading}><Text style={s.title}>Нормы хранения</Text><Text style={s.muted}>Сроки, температура и условия хранения</Text></View>
+    {canEdit && (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setEditor({item: null})}
+        style={{
+          marginHorizontal: 12,
+          marginBottom: 10,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: C.accent,
+          borderRadius: 10,
+          alignItems: 'center',
+        }}
+      >
+        <Text style={s.link}>+ Добавить позицию</Text>
+      </Pressable>
+    )}
     <View style={s.search}><TextInput style={s.input} accessibilityLabel="Поиск по продукту и условиям хранения" placeholder="Продукт или способ хранения" placeholderTextColor={C.muted} value={query} onChangeText={setQuery} autoCorrect={false} returnKeyType="search"/>
       {!!query&&<Pressable accessibilityRole="button" accessibilityLabel="Очистить поиск" style={s.touch} onPress={()=>setQuery('')}><Text style={s.buttonText}>×</Text></Pressable>}
     </View>
@@ -56,8 +78,38 @@ export default function StorageScreen() {
         ListEmptyComponent={<View style={s.card}><Text style={s.body}>{rows.length?'По вашему запросу ничего не найдено.':'Доступных норм хранения пока нет. Таблица может быть пустой или доступ к записям ещё не настроен.'}</Text><Pressable accessibilityRole="button" style={s.touch} onPress={()=>{if(rows.length){setQuery('');setCategory('');}else refresh();}}><Text style={s.link}>{rows.length?'Сбросить фильтры':'Обновить'}</Text></Pressable></View>}
         ListHeaderComponent={<StorageTableHeader/>}
         stickyHeaderIndices={[0]}
-        renderItem={({item,index})=><StorageCard item={item} index={index}/>}/>
+        renderItem={({item,index})=>(
+          <View>
+            <StorageCard item={item} index={index}/>
+            {canEdit && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={'Редактировать ' + item.product_name}
+                onPress={() => setEditor({item})}
+                style={{
+                  alignSelf: 'flex-end',
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  marginBottom: 6,
+                }}
+              >
+                <Text style={s.link}>Редактировать</Text>
+              </Pressable>
+            )}
+          </View>
+        )}/>
     }
+    {editor && canEdit && (
+      <StorageEditor
+        key={session?.user.id + ':' + (editor.item?.id ?? 'new')}
+        item={editor.item}
+        onClose={() => setEditor(null)}
+        onSaved={() => {
+          setEditor(null);
+          refresh();
+        }}
+      />
+    )}
   </SafeAreaView>;
 }
 function StorageTableHeader() {

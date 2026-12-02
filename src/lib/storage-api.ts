@@ -20,3 +20,46 @@ export function storageError(error: unknown): string {
   if (/fetch|network|timeout|abort|отмен/i.test(message)) return 'Не удалось связаться с сервером. Проверьте интернет и повторите попытку.';
   return 'Не удалось загрузить нормы хранения. Повторите попытку. Если ошибка сохраняется, проверьте таблицу storage_norms и права чтения.';
 }
+
+export type StorageNormInput = Omit<StorageNorm, 'id'>;
+
+export async function saveStorageNorm(
+  client: SupabaseClient,
+  input: StorageNormInput,
+  id?: number,
+): Promise<StorageNorm> {
+  const name = input.product_name?.trim();
+
+  if (!name) {
+    throw new Error('Укажите наименование позиции.');
+  }
+
+  const clean = (value: string | null) =>
+    value?.trim() || null;
+
+  const payload = {
+    product_name: name,
+    category: clean(input.category),
+    temperature: clean(input.temperature),
+    shelf_life: clean(input.shelf_life),
+    storage_conditions: clean(input.storage_conditions),
+    notes: clean(input.notes),
+    updated_at: new Date().toISOString(),
+  };
+
+  const request = id === undefined
+    ? client.from('storage_norms').insert(payload)
+    : client.from('storage_norms')
+        .update(payload)
+        .eq('id', id);
+
+  const { data, error } = await request
+    .select(
+      'id,product_name,category,temperature,shelf_life,storage_conditions,notes'
+    )
+    .single();
+
+  if (error) throw error;
+
+  return data as StorageNorm;
+}
