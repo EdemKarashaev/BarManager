@@ -3,6 +3,7 @@ import { OrderCycleManager } from "@/components/order-cycle-manager";
 import type { OrderCycle } from "@/lib/orders-api";
 import { useAppTheme } from '@/providers/theme';
 import { OrderProductCreate } from "@/components/order-product-create";
+import { IikoPriceImport } from "@/components/iiko-price-import";
 /* eslint-disable react-hooks/set-state-in-effect -- Reset remote data immediately when account or reporting period changes; stale data must not remain editable. */
 import {
   exportAllSuppliersZip,
@@ -1114,6 +1115,7 @@ export function OrdersAdmin({
               setCatalog={setCatalog}
               disabled={busy || loading}
             />
+          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading} />
             <Choice
             value={editKind}
             options={[
