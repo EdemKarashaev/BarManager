@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as XLSX from 'xlsx';
+import { iikoEligibleSource, previewIikoPrices, readIikoPrices } from '../src/lib/iiko-price-import.ts';
+
+const columns = [
+  'Номенклатура ресторана', 'Поставщик', 'Номенклатура поставщика',
+  'Ед. изм. поставщика', 'Дата поставки', 'Цена поставщика', 'Последняя цена', 'Ресторан', 'Номер накладной',
+];
+const receipt = (date, price, location = 'Ресторан A', unit = 'бут (1 л)') =>
+  ['АПЕРОЛЬ(01023)', 'ЦентроБалт(7825107438/780245001)', 'Апероль(0811089z)', unit,
+    date, price, 999, location, 'DX-42'];
+const aliases = [{ supplier_id: 'supplier', inn: '7825107438' }];
+
+function report(rows, bookType) {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([columns, ...rows]), 'iiko');
+  return readIikoPrices(XLSX.write(book, { type: 'array', bookType }));
+}
+
+function preview(prices, last = [], supplier = 'supplier') {
+  const links = prices.map((line) => ({
+    source_key: line.key, product_id: 'p', supplier_id: 'supplier',
+  }));
+  return previewIikoPrices(prices, links, [{ id: 'p', supplier_id: supplier, unit_price: '150.00' }], last, aliases);
+}
+
+for (const type of ['biff8', 'xlsx']) {
+  test('reads the newest supplier price across restaurants from ' + type, () => {
+    const parsed = report([
+      receipt('2026-11-30', 150),
+      receipt('02.12.2026', 178.6, 'Ресторан B'),
+      receipt('2026-12-01', 170),
+      receipt('2026-12-02', 600, 'Ресторан A', ''),
+    ], type);
+    assert.equal(parsed.scanned, 4);
+    assert.equal(parsed.skipped, 1);
+    assert.equal(parsed.prices.length, 1);
+    assert.deepEqual(parsed.prices[0].invoices, ['DX-42 · Ресторан B']);
+    assert.deepEqual(preview(parsed.prices).updates, [
+      {
+        product_id: 'p', supplier_id: 'supplier', expected_price: '150.00', price: '178.60',
+        date: '2026-12-02', source_keys: [parsed.prices[0].key],
+      },
+    ]);
+  });
+}
+
+test('requires a decision for competing prices on the most recent date', () => {
+  const parsed = report([
+    receipt('2026-12-01', 170),
+    receipt('2026-12-02', 178.6),
+    receipt('2026-12-02', 180, 'Ресторан B'),
+  ], 'biff8');
+  assert.deepEqual(preview(parsed.prices).conflicts, ['p']);
+  assert.deepEqual(preview(parsed.prices).updates, []);
+});
+
+test('preserves newer imports and invalidates mappings after a supplier change', () => {
+  const parsed = report([receipt('2026-12-01', 170)], 'biff8');
+  const last = [{ product_id: 'p', date: '2026-12-02', price: '178.60' }];
+  assert.equal(preview(parsed.prices, last).older, 1);
+  assert.deepEqual(preview(parsed.prices, last).updates, []);
+  assert.equal(preview(parsed.prices, [], 'new supplier').unlinked, 1);
+});
+
+test('excludes a receipt from an unrelated supplier even when a product link is present', () => {
+  const row = receipt('2026-12-02', 1672);
+  row[0] = 'Вино игристое(5157081)';
+  row[1] = 'Неско(7806045105/470601001)';
+  row[2] = 'Мартини Асти(001)';
+  const parsed = report([row], 'biff8');
+  assert.equal(iikoEligibleSource(parsed.prices[0], 'supplier', aliases), false);
+  assert.equal(preview(parsed.prices).unlinked, 1);
+  assert.deepEqual(preview(parsed.prices).updates, []);
+});
