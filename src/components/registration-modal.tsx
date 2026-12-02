@@ -40,6 +40,8 @@ export function RegistrationModal({
     useState<'restaurant' | 'role' | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState('');
+  const [optionsRevision, setOptionsRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -49,34 +51,103 @@ export function RegistrationModal({
     if (!visible) return;
 
     let active = true;
+    const controller = new AbortController();
+
     setLoading(true);
-    setError('');
+    setOptionsError('');
     setRestaurants([]);
     setRoles([]);
-    setRestaurant('');
-    setRole('');
+    setDropdown(null);
 
-    Promise.resolve(supabase.rpc('bm_registration_options'))
-      .then(({ data, error }) => {
-        if (!active) return;
+    async function loadOptions() {
+      const delays = [0, 1000, 2500];
 
-        if (error || !data) {
-          setError('Не удалось загрузить рестораны и должности.');
-          return;
+      try {
+        for (let attempt = 0; attempt < delays.length; attempt++) {
+          if (!active) return;
+
+          if (delays[attempt] > 0) {
+            await new Promise<void>(resolve =>
+              setTimeout(resolve, delays[attempt])
+            );
+          }
+
+          if (!active) return;
+
+          const requestController = new AbortController();
+          const abort = () => requestController.abort();
+
+          controller.signal.addEventListener('abort', abort);
+          const timeout = setTimeout(abort, 15000);
+
+          try {
+            const { data, error } = await supabase
+              .rpc('bm_registration_options')
+              .abortSignal(requestController.signal);
+
+            if (!active) return;
+            if (error) throw error;
+
+            const nextRestaurants = data?.restaurants;
+            const nextRoles = data?.roles;
+
+            if (
+              !Array.isArray(nextRestaurants) ||
+              !Array.isArray(nextRoles) ||
+              !nextRestaurants.length ||
+              !nextRoles.length
+            ) {
+              throw new Error('Справочники недоступны');
+            }
+
+            setRestaurants(nextRestaurants);
+            setRoles(nextRoles);
+
+            setRestaurant(previous =>
+              nextRestaurants.some(
+                (o: Option) => String(o.id) === previous
+              ) ? previous : ''
+            );
+
+            setRole(previous =>
+              nextRoles.some(
+                (o: Option) => String(o.id) === previous
+              ) ? previous : ''
+            );
+
+            setOptionsError('');
+            return;
+
+          } catch {
+            if (!active) return;
+
+            console.warn(
+              '[BarManager] Registration options attempt:',
+              attempt + 1
+            );
+
+            if (attempt === delays.length - 1) {
+              setOptionsError(
+                'Не удалось загрузить рестораны и должности.'
+              );
+            }
+          } finally {
+            clearTimeout(timeout);
+            controller.signal.removeEventListener('abort', abort);
+          }
         }
-
-        setRestaurants(data.restaurants ?? []);
-        setRoles(data.roles ?? []);
-      })
-      .catch(() => {
-        if (active) setError('Ошибка подключения.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    }
 
-    return () => { active = false; };
-  }, [visible]);
+    void loadOptions();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [visible, optionsRevision]);
 
   function close() {
     if (lock.current) return;
@@ -93,8 +164,15 @@ export function RegistrationModal({
     onClose();
   }
 
+  const canSubmit =
+    !busy &&
+    !loading &&
+    !optionsError &&
+    restaurants.some(o => String(o.id) === restaurant) &&
+    roles.some(o => String(o.id) === role);
+
   async function submit() {
-    if (lock.current || loading) return;
+    if (lock.current || !canSubmit) return;
 
     setError('');
 
@@ -181,7 +259,7 @@ export function RegistrationModal({
     return (
       <View style={{ gap: 5 }}>
         <Pressable
-          disabled={busy || loading}
+          disabled={busy || loading || !options.length}
           onPress={() =>
             setDropdown(dropdown === kind ? null : kind)
           }
@@ -317,7 +395,68 @@ export function RegistrationModal({
                 editable={!busy}
               />
 
-              {loading && <ActivityIndicator />}
+              {loading && (
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 6,
+                }}>
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.accent}
+                  />
+                  <Text style={{
+                    flex: 1,
+                    color: colors.muted,
+                    fontSize: 13,
+                  }}>
+                    Загрузка ресторанов и должностей…
+                  </Text>
+                </View>
+              )}
+
+              {!loading && !!optionsError && (
+                <View style={{ gap: 8 }}>
+                  <Text style={{
+                    color: colors.error,
+                    fontSize: 13,
+                  }}>
+                    {optionsError}
+                  </Text>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => {
+                      setLoading(true);
+                      setOptionsError('');
+                      setOptionsRevision(v => v + 1);
+                    }}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: colors.accent,
+                      borderRadius: 10,
+                      padding: 12,
+                    }}
+                  >
+                    <Text style={{
+                      color: colors.accent,
+                      textAlign: 'center',
+                      fontWeight: '600',
+                    }}>
+                      Повторить загрузку
+                    </Text>
+                  </Pressable>
+
+                  <Text style={{
+                    color: colors.muted,
+                    fontSize: 12,
+                  }}>
+                    Введённые данные сохранятся.
+                  </Text>
+                </View>
+              )}
 
               {picker(
                 'restaurant', restaurants, restaurant,
@@ -356,14 +495,13 @@ export function RegistrationModal({
               </Text>}
 
               <Pressable
-                disabled={busy || loading || !restaurant || !role}
+                disabled={!canSubmit}
                 onPress={() => void submit()}
                 style={{
                   backgroundColor: '#C0271F',
                   padding: 15,
                   borderRadius: 10,
-                  opacity: busy || loading ||
-                    !restaurant || !role ? 0.5 : 1,
+                  opacity: canSubmit ? 1 : 0.5,
                 }}
               >
                 <Text style={{

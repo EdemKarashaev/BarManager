@@ -18,12 +18,20 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const type = notification.request.content.data?.type;
+
+    const isAdminEvent =
+      type === 'registration_request' ||
+      type === 'recipe_photo_submitted';
+
+    return {
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: isAdminEvent,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 export async function checkUpdate(): Promise<AvailableUpdate | null> {
@@ -96,6 +104,21 @@ export function registerPush(userId: string): Promise<string> {
       {
         name: 'Обновления Bar Manager',
         importance: Notifications.AndroidImportance.HIGH,
+      }
+    );
+
+    await Notifications.setNotificationChannelAsync(
+      'admin-events',
+      {
+        name: 'Рабочие уведомления Bar Manager',
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        enableVibrate: true,
+        vibrationPattern: [0, 250, 150, 250],
+        enableLights: true,
+        lightColor: '#C7A56B',
+        lockscreenVisibility:
+          Notifications.AndroidNotificationVisibility.PRIVATE,
       }
     );
 
