@@ -2,15 +2,20 @@ import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { statusColors, statusLabels, type Recipe } from '@/lib/recipe-model';
+import type { ReactNode } from 'react';
 const makeThemepalette = (bmMode: ThemeMode) => ({ bg: (bmMode === 'light' ? '#FFFFFF' : '#080809'), panel: (bmMode === 'light' ? '#F5F5F5' : '#171719'), border: (bmMode === 'light' ? '#DDDDDD' : '#36363B'), text: (bmMode === 'light' ? '#111111' : '#F5F3F0'), muted: (bmMode === 'light' ? '#666666' : '#ADAAB4'), red: (bmMode === 'light' ? '#B00020' : '#F0444B') });
 const themeCachepalette = { dark: makeThemepalette('dark'), light: makeThemepalette('light') };
 export const getThemepalette = (mode: ThemeMode) => themeCachepalette[mode];
 
-export function BackBar({ title }: { title: string }) {
+export function BackBar({ title, actions }: { title: string; actions?: ReactNode }) {
   const { mode: bmMode } = useAppTheme();
   const ui = getThemeui(bmMode);
 
-  return <View style={ui.bar}><Pressable accessibilityRole="button" accessibilityLabel="Назад" onPress={() => router.canGoBack() ? router.back() : router.replace('/home')} style={ui.back}><Text style={ui.text}>‹ Назад</Text></Pressable><Text style={ui.eyebrow}>{title}</Text></View>;
+  return <View style={ui.bar}><Pressable accessibilityRole="button" accessibilityLabel="Назад" onPress={() => router.canGoBack() ? router.back() : router.replace('/home')} style={ui.back}><Text style={ui.text}>‹ Назад</Text></Pressable>
+    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+      <Text style={ui.eyebrow}>{title}</Text>{actions}
+    </View>
+  </View>;
 }
 export function Badges({ recipe }: { recipe: Recipe }) {
   const { mode: bmMode } = useAppTheme();
