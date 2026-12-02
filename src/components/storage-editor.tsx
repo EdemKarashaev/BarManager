@@ -10,6 +10,7 @@ import { usePermissions } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
 import {
   saveStorageNorm,
+  deleteStorageNorm,
   type StorageNormInput,
 } from '@/lib/storage-api';
 import type { StorageNorm } from '@/lib/storage-rules';
@@ -75,6 +76,7 @@ export function StorageEditor({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const lock = useRef(false);
 
   const allowed =
@@ -110,6 +112,28 @@ export function StorageEditor({
         e && typeof e === 'object' && 'message' in e
           ? String(e.message)
           : 'Не удалось сохранить позицию.',
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!allowed || !item || lock.current || !confirmDelete) return;
+
+    lock.current = true;
+    setBusy(true);
+    setError('');
+
+    try {
+      await deleteStorageNorm(supabase, item.id);
+      onSaved();
+    } catch (e) {
+      setError(
+        e && typeof e === 'object' && 'message' in e
+          ? String(e.message)
+          : 'Не удалось удалить позицию.',
       );
     } finally {
       lock.current = false;
@@ -209,7 +233,7 @@ export function StorageEditor({
           )}
 
           <Pressable
-            disabled={!allowed || busy}
+            disabled={!allowed || busy || confirmDelete}
             onPress={() => void save()}
             style={{
               backgroundColor: colors.primary,
@@ -244,6 +268,88 @@ export function StorageEditor({
               Отмена
             </Text>
           </Pressable>
+          {item && allowed && (
+            <View style={{
+              marginTop: 16,
+              paddingTop: 16,
+              borderTopWidth: 1,
+              borderTopColor: colors.border,
+              gap: 12,
+            }}>
+              {confirmDelete ? (
+                <>
+                  <Text style={{
+                    color: colors.error,
+                    fontWeight: '700',
+                    fontSize: 16,
+                  }}>
+                    Удалить норму хранения?
+                  </Text>
+
+                  <Text style={{ color: colors.text }}>
+                    {item.product_name}
+                  </Text>
+
+                  <Text style={{ color: colors.muted }}>
+                    Позиция будет удалена для всех ресторанов.
+                    Отменить удаление будет невозможно.
+                  </Text>
+
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void remove()}
+                    style={{
+                      backgroundColor: '#B83D3D',
+                      padding: 14,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      opacity: busy ? 0.5 : 1,
+                    }}
+                  >
+                    <Text style={{
+                      color: '#FFFFFF',
+                      fontWeight: '700',
+                    }}>
+                      {busy ? 'Удаление...' : 'Да, удалить'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => setConfirmDelete(false)}
+                    style={{ padding: 12, alignItems: 'center' }}
+                  >
+                    <Text style={{ color: colors.text }}>
+                      Не удалять
+                    </Text>
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable
+                  disabled={busy}
+                  onPress={() => {
+                    setError('');
+                    setConfirmDelete(true);
+                  }}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.error,
+                    borderRadius: 10,
+                    padding: 14,
+                    alignItems: 'center',
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={{
+                    color: colors.error,
+                    fontWeight: '700',
+                  }}>
+                    Удалить норму хранения
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
         </ScrollView>
       </SafeAreaView>
     </Modal>

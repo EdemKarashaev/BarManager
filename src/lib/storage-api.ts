@@ -63,3 +63,24 @@ export async function saveStorageNorm(
 
   return data as StorageNorm;
 }
+
+
+export async function deleteStorageNorm(
+  client: SupabaseClient,
+  id: number,
+): Promise<void> {
+  const { data, error } = await client
+    .from('storage_norms')
+    .delete()
+    .eq('id', id)
+    .select('id')
+    .maybeSingle();
+
+  if (error) throw error;
+
+  if (!data) {
+    throw new Error(
+      'Позиция не найдена или нет права на удаление.',
+    );
+  }
+}
