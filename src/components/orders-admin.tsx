@@ -98,17 +98,16 @@ function AdminQuantityCell({
     </View>
   );
 }
-function CatalogAmountCell({
-  value,
-  disabled,
-  label,
-  onSave,
-}: {
-  value: string | null | undefined;
+type CatalogEditCellProps = {
   disabled: boolean;
   label: string;
-  onSave: (amount: string | null) => Promise<boolean>;
-}) {
+} & (
+  | { kind: "name"; value: string; onSave: (name: string) => Promise<boolean> }
+  | { kind: "amount"; value: string | null; onSave: (amount: string | null) => Promise<boolean> }
+);
+
+function CatalogEditCell(props: CatalogEditCellProps) {
+  const { value, disabled, label, kind } = props;
   const { mode: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
@@ -120,19 +119,27 @@ function CatalogAmountCell({
   useEffect(() => {
     if (!focused && !saving) setText(original);
   }, [original, focused, saving]);
-  async function save() {
+  async function save(input: string) {
     if (disabled || lock.current) return;
-    const normalized = text.trim().replace(",", ".");
-    if (normalized && (!/^\d+(\.\d{1,2})?$/.test(normalized) || !Number.isFinite(Number(normalized)))) {
+    const trimmed = input.trim();
+    const normalized = kind === "amount" ? trimmed.replace(",", ".") : trimmed;
+    if (kind === "amount" && normalized && (!/^\d+(\.\d{1,2})?$/.test(normalized) || !Number.isFinite(Number(normalized)))) {
       setText(original);
       return;
     }
-    const next = normalized ? String(Number(normalized)) : null;
-    if ((next ?? "") === (original ? String(Number(original)) : "")) return;
+    const next = kind === "amount" && normalized ? String(Number(normalized)) : normalized;
+    const previous = kind === "amount" && original ? String(Number(original)) : original;
+    if (next === previous) {
+      setText(original);
+      return;
+    }
     lock.current = true;
     setSaving(true);
     try {
-      if (!(await onSave(next))) setText(original);
+      const saved = props.kind === "name"
+        ? await props.onSave(next)
+        : await props.onSave(next || null);
+      if (!saved) setText(original);
     } catch {
       setText(original);
     } finally {
@@ -141,20 +148,20 @@ function CatalogAmountCell({
     }
   }
   return (
-    <View style={[os.cell, { padding: 3, justifyContent: "center" }]}>
+    <View style={[os.cell, kind === "name" && os.nameCell, { padding: 3, justifyContent: "center" }]}>
       <TextInput
         accessibilityLabel={label}
         value={text}
         onChangeText={setText}
         onFocus={() => setFocused(true)}
-        onBlur={() => { setFocused(false); void save(); }}
-        onSubmitEditing={() => void save()}
-        keyboardType="decimal-pad"
-        selectTextOnFocus
-        placeholder="Не задано"
+        onBlur={() => { setFocused(false); void save(text); }}
+        onSubmitEditing={() => void save(text)}
+        keyboardType={kind === "amount" ? "decimal-pad" : "default"}
+        selectTextOnFocus={kind === "amount"}
+        placeholder={kind === "amount" ? "Не задано" : "Название товара"}
         placeholderTextColor={(bmMode === 'light' ? '#666666' : "#888")}
         editable={!disabled && !saving}
-        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: "center" }}
+        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292b30"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: kind === "name" ? "left" : "center" }}
       />
     </View>
   );
@@ -536,6 +543,38 @@ export function OrdersAdmin({
       setBusy(false);
     }
   }
+  async function saveProductName(id: string, previousName: string, name: string): Promise<boolean> {
+    if (busy) return false;
+    setError("");
+    setMessage("");
+    if (!name || Array.from(name).length > 250) {
+      setError("Введите название товара длиной от 1 до 250 символов.");
+      return false;
+    }
+
+    setBusy(true);
+    try {
+      const savedName = await ordersRpc<string>("bm_orders_product_rename", {
+        p_id: id,
+        p_previous_name: previousName,
+        p_name: name,
+      });
+      setCatalog({
+        ...catalog,
+        products: catalog.products.map((product) =>
+          product.id === id ? { ...product, name: savedName } : product,
+        ),
+      });
+      setMessage("Название товара обновлено.");
+      return true;
+    } catch (e) {
+      setError("Не удалось сохранить название: " + orderError(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Android: FlatList is the vertical scroll root, not a child of ScrollView.
   // Web/iOS and catalog management retain their original layout.
   if (isAndroid && tab === "orders") {
@@ -984,7 +1023,7 @@ export function OrdersAdmin({
             value={editKind}
             options={[
               { id: "supplier", name: "Минимумы поставщиков" },
-              { id: "product", name: "Цены и поставщики товаров" },
+              { id: "product", name: "Товары каталога" },
             ]}
             onChange={(v) => { setEditKind(v); setQuery(""); }}
             disabled={busy}
@@ -1019,7 +1058,8 @@ export function OrdersAdmin({
                     .map((s) => (
                       <View key={s.id} style={{ flexDirection: "row", alignItems: "center" }}>
                         <Text style={[os.cell, os.nameCell]}>{s.name}</Text>
-                        <CatalogAmountCell
+                        <CatalogEditCell
+                          kind="amount"
                           key={`minimum:${s.id}`}
                           label={`Минимальный заказ: ${s.name}`}
                           value={s.minimum_order_amount}
@@ -1033,8 +1073,15 @@ export function OrdersAdmin({
                     .sort((a, b) => a.name.localeCompare(b.name, "ru"))
                     .map((p) => (
                       <View key={p.id} style={{ flexDirection: "row", alignItems: "center" }}>
-                        <Text style={[os.cell, os.nameCell]}>{p.name}</Text>
-                        <CatalogAmountCell
+                        <CatalogEditCell
+                          kind="name"
+                          label={`Название товара: ${p.name}`}
+                          value={p.name}
+                          disabled={busy}
+                          onSave={(name) => saveProductName(p.id, p.name, name)}
+                        />
+                        <CatalogEditCell
+                          kind="amount"
                           key={`price:${p.id}`}
                           label={`Цена: ${p.name}`}
                           value={p.unit_price}
