@@ -2,6 +2,8 @@ import { usePermissions } from '@/lib/permissions';
 import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { RecipeCreate } from '@/components/recipe-create';
 import { RecipeAdminMenu } from '@/components/recipe-admin-menu';
+import { RecipeExport } from '@/components/recipe-export';
+import { RecipeSectionControls } from '@/components/recipe-section-controls';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -10,6 +12,8 @@ import { BackBar, Badges, Message, getThemepalette, getThemeui } from '@/compone
 import { recipeError } from '@/lib/recipes';
 import { loadLocalRecipes, syncRecipes } from '@/lib/recipe-sync';
 import { matchesRecipe, visibleRecipes, type Recipe, type RecipeStatus, statusColors } from '@/lib/recipe-model';
+import { recipeSection, recipeSections } from '@/lib/recipe-sections';
+import { fetchRecipeSections, type ManagedRecipeSection } from '@/lib/recipe-section-controls';
 import { useAuth } from '@/providers/auth';
 type Filter = 'all' | RecipeStatus;
 const filters: { key: Filter; label: string }[] = [{ key: 'all', label: 'Все' }, { key: 'coming_soon', label: 'На ввод' }, { key: 'phasing_out', label: 'На вывод' }];
@@ -21,6 +25,7 @@ export default function RecipesScreen() {
 
   const { staff, session, offline } = useAuth();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [sections, setSections] = useState<ManagedRecipeSection[]>([]);
   const [query, setQuery] = useState('');
   const { canRead, canManage } = usePermissions();
   const isAdmin = staff?.isAdmin === true;
@@ -43,6 +48,7 @@ export default function RecipesScreen() {
     const roleId = staff?.roleId;
 
     setRecipes([]);
+    setSections([]);
     setError('');
     setSyncStatus('');
     setLoading(true);
@@ -58,6 +64,11 @@ export default function RecipesScreen() {
     const timer = setTimeout(() => controller.abort(), 60000);
 
     setSyncing(true);
+    if (!offline) {
+      void fetchRecipeSections(controller.signal).then(result => {
+        if (alive) setSections(result);
+      }).catch(() => {});
+    }
 
     (async () => {
       const cached = await loadLocalRecipes(userId, roleId);
@@ -124,14 +135,11 @@ export default function RecipesScreen() {
     [recipes, isAdmin, inArchive],
   );
 
-  const categories = useMemo(
-    () => [...new Set(
-      availableRecipes
-        .map(r => r.category?.name)
-        .filter((name): name is string => !!name)
-    )].sort((a, b) => a.localeCompare(b, 'ru')),
-    [availableRecipes],
-  );
+  const categories = useMemo(() => {
+    const remaining = new Set(recipeSections(availableRecipes).map(section => section.name));
+    const ordered = sections.flatMap(section => remaining.delete(section.name) ? [section.name] : []);
+    return [...ordered, ...remaining];
+  }, [availableRecipes, sections]);
 
   const activeCategory =
     categories.includes(category) ? category : '';
@@ -140,13 +148,15 @@ export default function RecipesScreen() {
 
   const shown = useMemo(() => availableRecipes.filter(r =>
     matchesRecipe(r, query) &&
-    (!activeCategory || r.category?.name === activeCategory) &&
+    (!activeCategory || recipeSection(r) === activeCategory) &&
     (activeFilter === 'all' || r.status === activeFilter)
   ), [availableRecipes, query, activeCategory, activeFilter]);
 
   const reset = () => { setQuery(''); setCategory(''); setFilter('all'); };
   return <SafeAreaView style={ui.screen}>
-    <BackBar title="СПРАВОЧНИК" />
+    <BackBar title="СПРАВОЧНИК" actions={session && canRead('recipes') &&
+      <RecipeExport key={session.user.id + ':' + canArchive} recipes={recipes} activeSection={activeCategory}
+        includeArchive={canArchive} offline={offline} />} />
     <View style={s.header}>
       <Text style={s.title}>Технологические карты</Text>
       {canEdit && (
@@ -205,6 +215,13 @@ export default function RecipesScreen() {
       marginTop: 8,
       marginBottom: 4,
     }}>
+      {canArchive && <View style={{ alignSelf: 'flex-start', marginBottom: 8 }}>
+        <RecipeSectionControls key={session?.user.id} sections={sections} inArchive={inArchive}
+          onChanged={(next, refreshRecipes) => {
+            setSections(next);
+            if (refreshRecipes) setRevision(v => v + 1);
+          }} />
+      </View>}
       <RecipeCreate
         recipes={recipes}
         disabled={loading || syncing || !!error}
@@ -229,7 +246,7 @@ export default function RecipesScreen() {
           alignItems: 'center',
         }}><Pressable accessibilityRole="button" accessibilityLabel={`Открыть ТТК: ${item.name || 'Без названия'}`} onPress={() => router.push({ pathname: '/recipes/[id]', params: { id: String(item.id) } })}
           style={({ pressed }) => [s.card, { flex: 1, borderLeftColor: item.status === 'active' ? palette.border : statusColors[item.status] || palette.border }, pressed && { opacity: 0.75 }]}>
-          <Text style={s.category}>{item.category?.name || 'Без категории'}</Text>
+          <Text style={s.category}>{recipeSection(item)}</Text>
           <Text style={s.name}>{item.name || 'Без названия'}</Text>
 
           <Badges recipe={item} />

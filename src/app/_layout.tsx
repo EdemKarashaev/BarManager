@@ -149,6 +149,10 @@ function Routes() {
         <Stack.Screen name="labels" />
       </Stack.Protected>
 
+      <Stack.Protected guard={!!session && !!staff && ready && canRead('info')}>
+        <Stack.Screen name="info" />
+      </Stack.Protected>
+
       <Stack.Protected guard={!!session && !!staff && !offline && canRead('orders')}>
         <Stack.Screen name="orders" />
       </Stack.Protected>
