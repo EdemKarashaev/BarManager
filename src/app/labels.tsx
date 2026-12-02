@@ -133,10 +133,15 @@ export default function LabelsScreen() {
       setNorms(storage);
       setContext(ctx);
 
+      const assignedLocation = ctx.locations.find(
+        l => l.id === ctx.locationId
+      );
+
       setLocationId(
-        ctx.locations.length === 1
+        assignedLocation?.id ||
+        (staff?.isAdmin && ctx.locations.length === 1
           ? ctx.locations[0].id
-          : ''
+          : '')
       );
     }).catch(e => {
       if (alive) {
@@ -276,7 +281,11 @@ export default function LabelsScreen() {
       (!norm?.storage_conditions?.trim()
         ? 'Не указаны условия хранения.'
         : null) ||
-      (!location ? 'Выберите ресторан.' : null) ||
+      (!location
+        ? staff?.isAdmin
+          ? 'Выберите ресторан.'
+          : 'За сотрудником не закреплён ресторан.'
+        : null) ||
       (!employee ? 'Заполните имя в профиле.' : null);
 
   const panel = {
@@ -669,7 +678,8 @@ export default function LabelsScreen() {
                 Ресторан: {location?.name || 'Не выбран'}
               </Text>
 
-              {(context?.locations.length ?? 0) > 1 &&
+              {!!staff?.isAdmin &&
+                (context?.locations.length ?? 0) > 1 &&
                 context?.locations.map(l => chip(
                   l.name,
                   l.id === locationId,
