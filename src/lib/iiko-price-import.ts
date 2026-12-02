@@ -1,0 +1,150 @@
+import * as XLSX from 'xlsx';
+
+const headers = [
+  'номенклатура ресторана', 'поставщик', 'номенклатура поставщика',
+  'ед. изм. поставщика', 'дата поставки', 'цена поставщика',
+] as const;
+const rowLimit = 50_000;
+
+export type ReceiptPrice = {
+  key: string;
+  label: string;
+  date: string;
+  prices: string[];
+  invalid: boolean;
+};
+
+const clean = (value: unknown) =>
+  String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+const code = (value: string) => value.match(/\(([^()]*)\)\s*$/)?.[1]?.trim().toUpperCase();
+
+function receiptDate(value: unknown, date1904: boolean): string {
+  const text = clean(value);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const ru = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
+  const excel = typeof value === 'number' ? XLSX.SSF.parse_date_code(value, { date1904 }) : null;
+  const parts = iso?.slice(1) ?? ru?.slice(1).reverse() ??
+    (excel ? [excel.y, excel.m, excel.d] : []);
+  if (parts.length !== 3) return '';
+  const [year, month, day] = parts.map(Number);
+  const formatted = [year, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return year >= 2000 && year < 2100 && date.toISOString().slice(0, 10) === formatted
+    ? formatted : '';
+}
+
+function receiptPrice(value: unknown): string {
+  const text = clean(value).replace(/\s/g, '').replace(',', '.');
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(text)) return '';
+  const amount = Number(text);
+  return amount > 0 ? amount.toFixed(2) : '';
+}
+
+export function readIikoPrices(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer);
+  const xls = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  if (bytes.length > 10 * 1024 * 1024 ||
+      (!xls.every((byte, i) => bytes[i] === byte) && !(bytes[0] === 80 && bytes[1] === 75))) {
+    throw new Error('Выберите выгрузку Excel (.xls или .xlsx) размером до 10 МБ.');
+  }
+  const book = XLSX.read(buffer, { type: 'array', sheetRows: rowLimit + 2, cellFormula: false, cellHTML: false });
+  const prices = new Map<string, ReceiptPrice>();
+  const date1904 = book.Workbook?.WBProps?.date1904 === true;
+  let scanned = 0;
+  let skipped = 0;
+  let matchedSheet = false;
+  for (const name of book.SheetNames) {
+    const sheet = book.Sheets[name];
+    if (!sheet['!ref']) continue;
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    if (range.e.c > 100) throw new Error('Слишком много столбцов в отчёте iiko.');
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, blankrows: false });
+    const fields = rows[0]?.map((value) => clean(value).toLowerCase()) ?? [];
+    const indexes = headers.map((header) => fields.indexOf(header));
+    if (indexes.some((index) => index < 0)) continue;
+    matchedSheet = true;
+    for (const row of rows.slice(1)) {
+      if (++scanned > rowLimit) throw new Error('Выгрузите из iiko отчёт не более чем на 50 000 строк.');
+      const [item, supplier, sku, unit, dateValue, priceValue] = indexes.map((index) => row[index]);
+      const supplierName = clean(supplier);
+      const itemName = clean(item);
+      const skuName = clean(sku);
+      const normalizedUnit = clean(unit).toLowerCase().replace(/\.$/, '');
+      const inn = code(supplierName)?.match(/^(\d{10}|\d{12})(?:\/\d{9})?$/)?.[1];
+      const restaurantCode = code(itemName);
+      const supplierCode = code(skuName);
+      if (!inn || !restaurantCode || !supplierCode || !normalizedUnit) {
+        skipped++;
+        continue;
+      }
+
+      const key = JSON.stringify([inn, restaurantCode, supplierCode, normalizedUnit]);
+      const date = receiptDate(dateValue, date1904);
+      const price = receiptPrice(priceValue);
+      const label = [itemName, supplierName, skuName, clean(unit)].join(' · ');
+      const group = prices.get(key) ?? { key, label, date: '', prices: [], invalid: false };
+      if (!date) group.invalid = true;
+      else if (date >= group.date) {
+        if (date > group.date) {
+          group.date = date;
+          group.prices = [];
+        }
+        if (!group.prices.includes(price)) group.prices.push(price);
+      }
+      prices.set(key, group);
+    }
+  }
+  if (!matchedSheet || !prices.size) throw new Error('Не найдены строки поставок в формате отчёта iiko.');
+  return { scanned, skipped, prices: [...prices.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru')) };
+}
+
+export type PriceImportLink = { source_key: string; product_id: string; supplier_id: string };
+export type PriceImportLast = { product_id: string; date: string; price: string };
+type ProductPrice = { id: string; supplier_id: string | null; unit_price: string | null };
+
+export function previewIikoPrices(
+  prices: ReceiptPrice[], links: PriceImportLink[], products: ProductPrice[], lastImports: PriceImportLast[],
+) {
+  const byKey = new Map(links.map((link) => [link.source_key, link]));
+  const byProduct = new Map(products.map((product) => [product.id, product]));
+  const last = new Map(lastImports.map((entry) => [entry.product_id, entry]));
+  const groups = new Map<string, ReceiptPrice[]>();
+  let unlinked = 0;
+  for (const price of prices) {
+    const link = byKey.get(price.key);
+    if (!link || byProduct.get(link.product_id)?.supplier_id !== link.supplier_id) {
+      unlinked++;
+      continue;
+    }
+    const group = groups.get(link.product_id) ?? [];
+    group.push(price);
+    groups.set(link.product_id, group);
+  }
+
+  const updates = [];
+  const conflicts: string[] = [];
+  let older = 0;
+  let unchanged = 0;
+  for (const [id, group] of groups) {
+    const product = byProduct.get(id);
+    if (!product?.supplier_id) continue;
+    const date = group.reduce((latest, line) => line.date > latest ? line.date : latest, '');
+    const values = new Set(group.filter((line) => line.date === date).flatMap((line) => line.prices));
+    const [price] = values;
+    const previous = last.get(id);
+    if (group.some((line) => line.invalid) || values.size !== 1 || !price ||
+        (date === previous?.date && Number(price) !== Number(previous.price))) {
+      conflicts.push(id);
+      continue;
+    }
+    if (previous && date <= previous.date) {
+      if (date === previous.date) unchanged++;
+      else older++;
+      continue;
+    }
+    updates.push({
+      product_id: id, supplier_id: product.supplier_id, expected_price: product.unit_price, price, date,
+    });
+  }
+  return { updates, conflicts, unlinked, older, unchanged };
+}
