@@ -18,10 +18,10 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
+  handleNotification: async (notification) => ({
     shouldShowBanner: true,
     shouldShowList: true,
-    shouldPlaySound: false,
+    shouldPlaySound: notification.request.content.data?.type === 'staff_notification',
     shouldSetBadge: false,
   }),
 });
