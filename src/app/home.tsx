@@ -39,6 +39,7 @@ type Route =
   | 'transfers'
   | 'checklist'
   | 'storage'
+  | 'labels'
   | 'stock'
   | 'info'
   | 'encyclopedia'
@@ -63,6 +64,7 @@ const SECTIONS: { route: Route; label: string }[] = [
   { route: 'transfers', label: 'Перемещения' },
   { route: 'checklist', label: 'Чек-лист' },
   { route: 'storage', label: 'Нормы хранения' },
+  { route: 'labels', label: 'Маркировка' },
   { route: 'stock', label: 'Сток' },
   { route: 'info', label: 'Полезная информация' },
   { route: 'encyclopedia', label: 'Энциклопедия' },
@@ -222,6 +224,7 @@ export default function HomeScreen() {
     transfers: 'transfers',
     checklist: 'checklists',
     storage: 'storage',
+    labels: 'labels',
     stock: 'stock',
     info: 'info',
     encyclopedia: 'encyclopedia',
@@ -231,7 +234,10 @@ export default function HomeScreen() {
   const visibleSections = SECTIONS.filter(
     item => item.route === 'staff'
       ? staffAllowed
-      : canRead(sectionKeys[item.route])
+      : item.route === 'labels'
+        ? ready && !offline && canRead('labels') &&
+          canRead('recipes') && canRead('storage')
+        : canRead(sectionKeys[item.route])
   );
 
   const visibleTabs = TABS.filter(item => {
@@ -240,7 +246,7 @@ export default function HomeScreen() {
     }
     if (item.key === 'guide') {
       return visibleSections.some(section =>
-        ['ttk', 'storage', 'info', 'encyclopedia']
+        ['ttk', 'storage', 'labels', 'info', 'encyclopedia']
           .includes(section.route)
       );
     }
@@ -349,6 +355,12 @@ export default function HomeScreen() {
     if (!canRead(sectionKeys[route])) return;
 
     if (route === 'order') { setDropdownOpen(false); router.push('/orders'); return; }
+    if (route === 'labels') {
+      if (!canRead('recipes') || !canRead('storage')) return;
+      setDropdownOpen(false);
+      router.push('/labels');
+      return;
+    }
     // storage-rules: linked route
     if (route === 'storage') {
       setDropdownOpen(false);
@@ -454,7 +466,7 @@ if (route === 'transfers') {
 
     if (activeTab === 'guide') {
       const guideItems = visibleSections.filter((item) =>
-        ['ttk', 'storage', 'info', 'encyclopedia'].includes(item.route)
+        ['ttk', 'storage', 'labels', 'info', 'encyclopedia'].includes(item.route)
       );
 
       return (

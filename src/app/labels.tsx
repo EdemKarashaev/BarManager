@@ -1,0 +1,770 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { useAppTheme } from '@/providers/theme';
+import { useAuth } from '@/providers/auth';
+import { usePermissions } from '@/lib/permissions';
+import { supabase } from '@/lib/supabase';
+
+import { fetchRecipes } from '@/lib/recipes';
+import {
+  visibleRecipes,
+  matchesRecipe,
+  type Recipe,
+} from '@/lib/recipe-model';
+
+import {
+  recipeSection,
+  recipeSections,
+} from '@/lib/recipe-sections';
+
+import {
+  fetchStorageNorms,
+} from '@/lib/storage-api';
+
+import type { StorageNorm } from '@/lib/storage-rules';
+
+import {
+  ordersRpc,
+  type OrderContext,
+} from '@/lib/orders-api';
+
+import {
+  createLabelDraft,
+  toggleLabelIngredient,
+  labelProductName,
+  labelComposition,
+  labelWasModified,
+  validateLabelDraft,
+  parseLabelAmount,
+  type LabelDraft,
+} from '@/lib/labels-rules';
+
+import {
+  parseShelfLife,
+  calculateLabelExpiry,
+  formatLabelDate,
+  formatShelfLife,
+  type ShelfLifeUnit,
+} from '@/lib/labels-expiry';
+
+import {
+  LabelPreview,
+} from '@/components/label-preview';
+
+export default function LabelsScreen() {
+  const { colors } = useAppTheme();
+  const { staff, session, offline } = useAuth();
+  const { ready, canRead } = usePermissions();
+
+  const allowed =
+    ready &&
+    !!session &&
+    !offline &&
+    canRead('labels') &&
+    canRead('recipes') &&
+    canRead('storage');
+
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [norms, setNorms] = useState<StorageNorm[]>([]);
+  const [context, setContext] = useState<OrderContext | null>(null);
+
+  const [section, setSection] = useState('');
+  const [query, setQuery] = useState('');
+  const [draft, setDraft] = useState<LabelDraft | null>(null);
+
+  const [normId, setNormId] = useState<number | null>(null);
+  const [normQuery, setNormQuery] = useState('');
+  const [normOpen, setNormOpen] = useState(false);
+
+  const [manual, setManual] = useState(false);
+  const [duration, setDuration] = useState('');
+  const [lifeUnit, setLifeUnit] =
+    useState<ShelfLifeUnit>('hours');
+
+  const [locationId, setLocationId] = useState('');
+  const [copies, setCopies] = useState(1);
+  const [madeAt, setMadeAt] = useState(new Date());
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useFocusEffect(useCallback(() => {
+    if (!allowed) return;
+
+    const controller = new AbortController();
+    let alive = true;
+
+    setLoading(true);
+    setError('');
+    setRecipes([]);
+    setNorms([]);
+    setContext(null);
+    setDraft(null);
+    setNormId(null);
+    setLocationId('');
+
+    const timer = setTimeout(
+      () => controller.abort(), 60000
+    );
+
+    Promise.all([
+      fetchRecipes(controller.signal),
+      fetchStorageNorms(supabase, controller.signal),
+      ordersRpc<OrderContext>('bm_orders_context'),
+    ]).then(([all, storage, ctx]) => {
+      if (!alive) return;
+
+      setRecipes(
+        visibleRecipes(all, !!staff?.isAdmin)
+          .filter(r => !r.admin_only && !r.archived_at)
+      );
+
+      setNorms(storage);
+      setContext(ctx);
+
+      setLocationId(
+        ctx.locations.length === 1
+          ? ctx.locations[0].id
+          : ''
+      );
+    }).catch(e => {
+      if (alive) {
+        setError(
+          e?.message || 'Не удалось загрузить данные.'
+        );
+      }
+    }).finally(() => {
+      clearTimeout(timer);
+      if (alive) setLoading(false);
+    });
+
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    allowed,
+    session?.user.id,
+    staff?.roleId,
+    staff?.isAdmin,
+  ]));
+
+  const sections = useMemo(
+    () => recipeSections(recipes),
+    [recipes]
+  );
+
+  const shown = useMemo(
+    () => recipes.filter(r =>
+      recipeSection(r) === section &&
+      matchesRecipe(r, query)
+    ),
+    [recipes, section, query]
+  );
+
+  const recipe = recipes.find(
+    r => r.id === draft?.recipeId
+  );
+
+  const variant = recipe?.variants.find(
+    v => v.id === draft?.variantId
+  );
+
+  const modified = !!(
+    variant && draft &&
+    labelWasModified(variant, draft)
+  );
+
+  const name = recipe && variant && draft
+    ? labelProductName(recipe, variant, draft)
+    : '';
+
+  const norm = norms.find(n => n.id === normId);
+  const approvedLife = parseShelfLife(
+    norm?.shelf_life ?? null
+  );
+
+  const manualAmount = parseLabelAmount(duration);
+
+  const life = manual
+    ? manualAmount === null
+      ? null
+      : { amount: manualAmount, unit: lifeUnit }
+    : approvedLife;
+
+  const expiry = life
+    ? calculateLabelExpiry(madeAt, life)
+    : null;
+
+  const approvedExpiry = approvedLife
+    ? calculateLabelExpiry(madeAt, approvedLife)
+    : null;
+
+  const exceedsNorm = !!(
+    expiry && approvedExpiry &&
+    expiry.getTime() > approvedExpiry.getTime()
+  );
+
+  const location = context?.locations.find(
+    l => l.id === locationId
+  );
+
+  const metadata = session?.user.user_metadata;
+
+  const employee =
+    String(metadata?.full_name || '').trim() ||
+    [
+      metadata?.first_name,
+      metadata?.last_name,
+    ].filter(Boolean).join(' ').trim();
+
+  const composition = variant && draft
+    ? labelComposition(variant, draft)
+    : '';
+
+  const yieldText = draft
+    ? `${draft.yieldAmount} ${draft.yieldUnit}`.trim()
+    : '';
+
+  function resetNorm() {
+    setNormId(null);
+    setManual(false);
+    setDuration('');
+    setNormQuery('');
+    setNormOpen(false);
+  }
+
+  function selectRecipe(r: Recipe) {
+    if (!r.variants.length) return;
+
+    setDraft(createLabelDraft(r, r.variants[0]));
+    setMadeAt(new Date());
+    resetNorm();
+  }
+
+  function updateDraft(next: LabelDraft) {
+    setDraft(next);
+    resetNorm();
+  }
+
+  const validation = !draft || !variant
+    ? 'Выберите позицию ТТК.'
+    : validateLabelDraft(variant, draft) ||
+      (!norm ? 'Выберите норму хранения.' : null) ||
+      (!approvedExpiry
+        ? 'Уточните утверждённый срок хранения.'
+        : null) ||
+      (!expiry ? 'Укажите корректный срок.' : null) ||
+      (exceedsNorm
+        ? 'Срок превышает утверждённую норму.'
+        : null) ||
+      (!norm?.temperature?.trim()
+        ? 'Не указана температура хранения.'
+        : null) ||
+      (!norm?.storage_conditions?.trim()
+        ? 'Не указаны условия хранения.'
+        : null) ||
+      (!location ? 'Выберите ресторан.' : null) ||
+      (!employee ? 'Заполните имя в профиле.' : null);
+
+  const panel = {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  };
+
+  const inputStyle = {
+    color: colors.text,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 9,
+    padding: 12,
+    minHeight: 44,
+  };
+
+  const heading = {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700' as const,
+  };
+
+  function chip(
+    label: string,
+    selected: boolean,
+    onPress: () => void,
+    key: string | number = label,
+  ) {
+    return (
+      <Pressable
+        key={key}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        onPress={onPress}
+        style={{
+          padding: 10,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: selected
+            ? colors.primary
+            : colors.border,
+          backgroundColor: selected
+            ? colors.primary
+            : colors.surface,
+        }}
+      >
+        <Text style={{
+          color: selected
+            ? colors.onPrimary
+            : colors.text,
+        }}>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  if (!ready) {
+    return <ActivityIndicator />;
+  }
+
+  if (!allowed) {
+    return <Redirect href="/home" />;
+  }
+
+  return (
+    <SafeAreaView style={{
+      flex: 1,
+      backgroundColor: colors.background,
+    }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          padding: 16,
+          gap: 16,
+          width: '100%',
+          maxWidth: 720,
+          alignSelf: 'center',
+        }}
+      >
+        <Pressable onPress={() => router.replace('/home')}>
+          <Text style={{
+            color: colors.primary,
+            fontWeight: '900',
+            fontSize: 23,
+            textAlign: 'center',
+          }}>
+            KETCH UP
+          </Text>
+        </Pressable>
+
+        <Text style={{
+          ...heading,
+          fontSize: 26,
+        }}>
+          Маркировка
+        </Text>
+
+        <Text style={{ color: colors.muted }}>
+          Создание этикеток · 58 × 60 мм
+        </Text>
+
+        {loading && <ActivityIndicator />}
+
+        {!!error && (
+          <Text style={{ color: colors.error }}>
+            {error}
+          </Text>
+        )}
+
+        {!loading && !error && <>
+          <Text style={heading}>1. Раздел ТТК</Text>
+
+          <View style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}>
+            {sections.map(s => chip(
+              s.name,
+              section === s.name,
+              () => {
+                setSection(s.name);
+                setQuery('');
+                setDraft(null);
+                resetNorm();
+              }
+            ))}
+          </View>
+
+          {!!section && (
+            <View style={panel}>
+              <Text style={heading}>2. Позиция</Text>
+
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Поиск позиции"
+                placeholderTextColor={colors.muted}
+                style={inputStyle}
+              />
+
+              {recipe && (
+                <Text style={{
+                  color: colors.primary,
+                  fontWeight: '700',
+                }}>
+                  Выбрано: {recipe.name}
+                </Text>
+              )}
+
+              {shown.slice(0, 40).map(r => chip(
+                r.name || 'Без названия',
+                r.id === draft?.recipeId,
+                () => selectRecipe(r),
+                r.id
+              ))}
+
+              {shown.length > 40 && (
+                <Text style={{ color: colors.muted }}>
+                  Уточните поиск для остальных позиций.
+                </Text>
+              )}
+            </View>
+          )}
+
+          {recipe && variant && draft && <>
+            {recipe.variants.length > 1 && (
+              <View style={panel}>
+                <Text style={heading}>Вариант ТТК</Text>
+                {recipe.variants.map(v => chip(
+                  v.name,
+                  v.id === variant.id,
+                  () => updateDraft(
+                    createLabelDraft(recipe, v)
+                  ),
+                  v.id
+                ))}
+              </View>
+            )}
+
+            <View style={panel}>
+              <Text style={heading}>3. Состав</Text>
+
+              {variant.items.map(item => {
+                const checked =
+                  !draft.excludedItemIds.includes(item.id);
+
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    onPress={() => updateDraft(
+                      toggleLabelIngredient(draft, item.id)
+                    )}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 9,
+                    }}
+                  >
+                    <Text style={{
+                      color: checked
+                        ? colors.primary
+                        : colors.muted,
+                      fontSize: 23,
+                    }}>
+                      {checked ? '☑' : '☐'}
+                    </Text>
+
+                    <Text style={{
+                      flex: 1,
+                      color: checked
+                        ? colors.text
+                        : colors.muted,
+                      textDecorationLine: checked
+                        ? 'none'
+                        : 'line-through',
+                    }}>
+                      {item.ingredient?.name || 'Без названия'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              <Text style={heading}>
+                Выход одной порции
+              </Text>
+
+              <TextInput
+                value={draft.yieldAmount}
+                keyboardType="decimal-pad"
+                placeholder="Количество"
+                placeholderTextColor={colors.muted}
+                onChangeText={value => updateDraft({
+                  ...draft,
+                  yieldAmount: value,
+                })}
+                style={inputStyle}
+              />
+
+              <View style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}>
+                {Array.from(new Set([
+                  'мл', 'л', 'г', 'кг', 'шт.',
+                  draft.yieldUnit,
+                ].filter(Boolean))).map(unit => chip(
+                  unit,
+                  draft.yieldUnit === unit,
+                  () => updateDraft({
+                    ...draft,
+                    yieldUnit: unit,
+                  })
+                ))}
+              </View>
+
+              {modified && (
+                <Text style={{
+                  color: colors.primary,
+                  fontWeight: '700',
+                }}>
+                  Этикетка: {name}
+                </Text>
+              )}
+
+              {chip(
+                'Сбросить изменения',
+                false,
+                () => updateDraft(
+                  createLabelDraft(recipe, variant)
+                )
+              )}
+            </View>
+
+            <View style={panel}>
+              <Text style={heading}>4. Нормы хранения</Text>
+
+              {chip(
+                norm?.product_name || 'Выбрать норму',
+                !!norm,
+                () => setNormOpen(!normOpen)
+              )}
+
+              {normOpen && <>
+                <TextInput
+                  value={normQuery}
+                  onChangeText={setNormQuery}
+                  placeholder="Поиск нормы"
+                  placeholderTextColor={colors.muted}
+                  style={inputStyle}
+                />
+
+                {norms.filter(n =>
+                  (n.product_name || '')
+                    .toLowerCase()
+                    .includes(normQuery.toLowerCase())
+                ).slice(0, 40).map(n => chip(
+                  `${n.product_name} · ${n.shelf_life || '—'}`,
+                  n.id === normId,
+                  () => {
+                    setNormId(n.id);
+                    setNormOpen(false);
+                    setManual(false);
+                    setDuration('');
+                  },
+                  n.id
+                ))}
+              </>}
+
+              {norm && <>
+                <Text style={{ color: colors.text }}>
+                  Температура: {norm.temperature || '—'}
+                </Text>
+                <Text style={{ color: colors.text }}>
+                  Хранение: {norm.storage_conditions || '—'}
+                </Text>
+                <Text style={{ color: colors.text }}>
+                  Срок: {norm.shelf_life || '—'}
+                </Text>
+              </>}
+
+              <View style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}>
+                {chip(
+                  'По норме',
+                  !manual,
+                  () => setManual(false)
+                )}
+                {chip(
+                  'Вручную',
+                  manual,
+                  () => setManual(true)
+                )}
+              </View>
+
+              {manual && <>
+                <TextInput
+                  value={duration}
+                  onChangeText={setDuration}
+                  keyboardType="decimal-pad"
+                  placeholder="Срок хранения"
+                  placeholderTextColor={colors.muted}
+                  style={inputStyle}
+                />
+
+                <View style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}>
+                  {([
+                    ['hours', 'Часы'],
+                    ['days', 'Сутки'],
+                    ['months', 'Месяцы'],
+                  ] as const).map(([key, title]) => chip(
+                    title,
+                    lifeUnit === key,
+                    () => setLifeUnit(key)
+                  ))}
+                </View>
+
+                <Text style={{ color: colors.muted }}>
+                  Ручной срок не должен превышать
+                  утверждённую норму.
+                </Text>
+              </>}
+            </View>
+
+            <View style={panel}>
+              <Text style={heading}>5. Данные сотрудника</Text>
+
+              <Text style={{ color: colors.text }}>
+                Сотрудник: {employee || 'Не указан'}
+              </Text>
+
+              <Text style={{ color: colors.text }}>
+                Ресторан: {location?.name || 'Не выбран'}
+              </Text>
+
+              {(context?.locations.length ?? 0) > 1 &&
+                context?.locations.map(l => chip(
+                  l.name,
+                  l.id === locationId,
+                  () => setLocationId(l.id),
+                  l.id
+                ))
+              }
+
+              <Text style={{ color: colors.text }}>
+                Изготовлено: {formatLabelDate(madeAt)}
+              </Text>
+
+              {chip(
+                'Обновить время изготовления',
+                false,
+                () => setMadeAt(new Date())
+              )}
+            </View>
+
+            <Text style={heading}>
+              Предпросмотр этикетки
+            </Text>
+
+            <LabelPreview data={{
+              name,
+              composition,
+              yieldText,
+              temperature: norm?.temperature || '',
+              conditions: norm?.storage_conditions || '',
+              shelfLife: life ? formatShelfLife(life) : '',
+              manufacturedAt: formatLabelDate(madeAt),
+              expiresAt: expiry ? formatLabelDate(expiry) : '',
+              restaurant: location?.name || '',
+              employee,
+            }}/>
+
+            <View style={{
+              ...panel,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}>
+              <Text style={{ color: colors.text }}>
+                Количество
+              </Text>
+
+              {chip('−', false, () =>
+                setCopies(n => Math.max(1, n - 1))
+              )}
+
+              <Text style={heading}>{copies}</Text>
+
+              {chip('+', false, () =>
+                setCopies(n => Math.min(99, n + 1))
+              )}
+            </View>
+
+            {!!validation && (
+              <Text style={{ color: colors.error }}>
+                {validation}
+              </Text>
+            )}
+
+            <Pressable
+              disabled={!!validation}
+              onPress={() => Alert.alert(
+                'Маркировка',
+                'Этикетка подготовлена. Принтер пока не подключён.'
+              )}
+              style={{
+                backgroundColor: colors.primary,
+                borderRadius: 12,
+                padding: 16,
+                alignItems: 'center',
+                opacity: validation ? 0.4 : 1,
+              }}
+            >
+              <Text style={{
+                color: colors.onPrimary,
+                fontWeight: '800',
+              }}>
+                Распечатать · {copies} шт.
+              </Text>
+            </Pressable>
+
+            <Text style={{
+              color: colors.muted,
+              textAlign: 'center',
+              fontSize: 12,
+            }}>
+              Подключение принтера будет добавлено позже.
+            </Text>
+          </>}
+        </>}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
