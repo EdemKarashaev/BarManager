@@ -10,11 +10,14 @@ internal static class LabelRenderer
     {
         g.PageUnit = GraphicsUnit.Millimeter;
         g.SmoothingMode = SmoothingMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+        g.TextRenderingHint =
+            TextRenderingHint.SingleBitPerPixelGridFit;
 
-        for (float scale = 1f; scale >= 0.79f; scale -= 0.05f)
+        for (int step = 0; step <= 4; step++)
         {
-            if (Layout(g, data, scale, false) <= 57f)
+            float scale = 1f - step * 0.05f;
+
+            if (Layout(g, data, scale, false) <= 56.5f)
             {
                 Layout(g, data, scale, true);
                 return;
@@ -22,31 +25,42 @@ internal static class LabelRenderer
         }
 
         throw new InvalidOperationException(
-            "Текст не помещается на этикетке 58 × 60 мм."
-        );
+            "Текст не помещается на этикетке 58 × 60 мм.");
     }
 
     private static float Layout(
-        Graphics g, LabelData data, float scale, bool draw)
+        Graphics g, LabelData data,
+        float scale, bool draw)
     {
-        const float x = 3.5f;
-        const float width = 51f;
+        const float x = 3.8f;
+        const float width = 50.4f;
 
-        float y = 3.5f;
+        float y = 3.8f;
 
         using var brand = new Font(
-            "Arial", 13 * scale, FontStyle.Bold);
+            "Arial", 14 * scale, FontStyle.Bold);
         using var subtitle = new Font(
-            "Arial", 4.5f * scale, FontStyle.Bold);
+            "Arial", 5.2f * scale);
         using var name = new Font(
-            "Arial", 10 * scale, FontStyle.Bold);
+            "Arial", 11 * scale, FontStyle.Bold);
         using var body = new Font(
+            "Arial", 7 * scale);
+        using var small = new Font(
             "Arial", 6.5f * scale);
         using var bold = new Font(
-            "Arial", 7.5f * scale, FontStyle.Bold);
+            "Arial", 7 * scale, FontStyle.Bold);
+        using var dateTitle = new Font(
+            "Arial", 6.5f * scale, FontStyle.Bold);
         using var pen = new Pen(Color.Black, 0.2f);
+        using var frame = new Pen(Color.Black, 0.32f);
 
-        void Text(string value, Font font, bool centered = false)
+        string Value(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+        float Block(
+            string text, Font font,
+            float left, float top, float w,
+            bool centered = false)
         {
             using var format = new StringFormat
             {
@@ -56,60 +70,102 @@ internal static class LabelRenderer
             };
 
             var size = g.MeasureString(
-                value, font, new SizeF(width, 1000), format);
+                text, font, new SizeF(w, 1000), format);
 
             if (draw)
-            {
                 g.DrawString(
-                    value, font, Brushes.Black,
-                    new RectangleF(x, y, width, size.Height + 0.2f),
+                    text, font, Brushes.Black,
+                    new RectangleF(
+                        left, top, w, size.Height + 0.2f),
                     format);
-            }
 
-            y += size.Height + 0.35f;
+            return size.Height;
+        }
+
+        void Text(
+            string text, Font font,
+            bool centered = false,
+            float gap = 0.45f)
+        {
+            y += Block(
+                text, font, x, y, width, centered);
+            y += gap * scale;
         }
 
         void Line()
         {
-            y += 0.5f;
+            y += 0.65f * scale;
 
             if (draw)
                 g.DrawLine(pen, x, y, x + width, y);
 
-            y += 0.7f;
+            y += 0.9f * scale;
         }
 
-        string Value(string value) =>
-            string.IsNullOrWhiteSpace(value) ? "—" : value;
-
         if (draw)
-            g.DrawRectangle(pen, 2, 2, 54, 56);
+        {
+            using var path = new GraphicsPath();
 
-        Text("KETCH UP", brand, true);
-        Text("ПРОДУКЦИЯ СОБСТВЕННОГО ПРИГОТОВЛЕНИЯ",
-            subtitle, true);
+            path.AddArc(2, 2, 3.6f, 3.6f, 180, 90);
+            path.AddArc(52.4f, 2, 3.6f, 3.6f, 270, 90);
+            path.AddArc(52.4f, 54.4f, 3.6f, 3.6f, 0, 90);
+            path.AddArc(2, 54.4f, 3.6f, 3.6f, 90, 90);
+
+            path.CloseFigure();
+
+            g.DrawPath(frame, path);
+        }
+
+        Text("KETCH UP", brand, true, 0.8f);
 
         Line();
 
-        Text(data.Name.ToUpperInvariant(), name, true);
+        Text(
+            "ПРОДУКЦИЯ СОБСТВЕННОГО ПРИГОТОВЛЕНИЯ",
+            subtitle, true, 0.7f);
+
+        Text(
+            Value(data.Name).ToUpperInvariant(),
+            name, true, 0.7f);
 
         Line();
 
         Text("Состав: " + Value(data.Composition), body);
-        Text("Выход порции: " + Value(data.YieldText), body);
-        Text("Температура: " + Value(data.Temperature), body);
-        Text("Хранение: " + Value(data.Conditions), body);
-        Text("Срок хранения: " + Value(data.ShelfLife), body);
+        Text("Выход порции: " + Value(data.YieldText), bold);
+        Text("Температура: " + Value(data.Temperature), small);
+        Text("Хранение: " + Value(data.Conditions), small);
+        Text("Срок хранения: " + Value(data.ShelfLife), small);
 
         Line();
 
-        Text("Изготовлено: " + Value(data.ManufacturedAt), body);
-        Text("ГОДЕН ДО: " + Value(data.ExpiresAt), bold);
+        const float columnGap = 2f;
+        float columnWidth = (width - columnGap) / 2f;
+        float right = x + columnWidth + columnGap;
+
+        float leftTitle = Block(
+            "ИЗГОТОВЛЕНО",
+            dateTitle, x, y, columnWidth);
+
+        float rightTitle = Block(
+            "ГОДЕН ДО",
+            dateTitle, right, y, columnWidth);
+
+        y += Math.Max(leftTitle, rightTitle) + 0.3f;
+
+        float leftDate = Block(
+            Value(data.ManufacturedAt),
+            small, x, y, columnWidth);
+
+        float rightDate = Block(
+            Value(data.ExpiresAt),
+            bold, right, y, columnWidth);
+
+        y += Math.Max(leftDate, rightDate) + 0.5f;
 
         Line();
 
-        Text("Ресторан: " + Value(data.Restaurant), body);
-        Text("Сотрудник: " + Value(data.Employee), body);
+        Text("Ресторан: " + Value(data.Restaurant), small);
+        Text("Сотрудник: " + Value(data.Employee), small);
 
         y += 0.5f;
 
