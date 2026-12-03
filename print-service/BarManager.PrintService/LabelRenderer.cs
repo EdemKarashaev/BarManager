@@ -50,7 +50,7 @@ internal static class LabelRenderer
         using var bold = new Font(
             "Arial", 7 * scale, FontStyle.Bold);
         using var dateTitle = new Font(
-            "Arial", 6.5f * scale, FontStyle.Bold);
+            "Arial", 7f * scale, FontStyle.Bold);
         using var pen = new Pen(Color.Black, 0.2f);
         using var frame = new Pen(Color.Black, 0.32f);
 
@@ -85,7 +85,7 @@ internal static class LabelRenderer
         void Text(
             string text, Font font,
             bool centered = false,
-            float gap = 0.45f)
+            float gap = 0.65f)
         {
             y += Block(
                 text, font, x, y, width, centered);
@@ -131,7 +131,7 @@ internal static class LabelRenderer
         Line();
 
         Text("Состав: " + Value(data.Composition), body);
-        Text("Выход порции: " + Value(data.YieldText), bold);
+        Text("Выход порции: " + Value(data.YieldText), body);
         Text("Температура: " + Value(data.Temperature), small);
         Text("Хранение: " + Value(data.Conditions), small);
         Text("Срок хранения: " + Value(data.ShelfLife), small);
@@ -169,7 +169,7 @@ internal static class LabelRenderer
 
         y += 0.5f;
 
-        Text("Подпись: __________________", body);
+        Text("Подпись: ______________________", body);
 
         return y;
     }

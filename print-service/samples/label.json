@@ -1,12 +1,12 @@
 {
-  "name": "Тестовый продукт",
-  "composition": "Тестовый состав",
+  "name": "Негрони — тест",
+  "composition": "Джин, Кампари, Красный вермут, Апельсин",
   "yieldText": "90 мл",
-  "temperature": "ТЕСТ",
-  "conditions": "ТЕСТ",
+  "temperature": "Тестовое значение",
+  "conditions": "Тестовые условия хранения",
   "shelfLife": "ТЕСТ",
-  "manufacturedAt": "ТЕСТ",
-  "expiresAt": "ТЕСТ",
+  "manufacturedAt": "03.12.2026 12:00",
+  "expiresAt": "04.12.2026 12:00",
   "restaurant": "Фьюче",
-  "employee": "Тестовый сотрудник"
+  "employee": "Александр Александров"
 }
