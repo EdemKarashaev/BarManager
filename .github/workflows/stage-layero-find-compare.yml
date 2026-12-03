@@ -1,0 +1,51 @@
+name: Stage Layero comparison build
+on:
+  push:
+    branches: [codex/layero-find-compare-build]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Assemble the source for this web release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git cherry-pick 8cf2901b9d606be412e212c9e8036e0c7ff3f84c 737c02cdaa3fafb146bacd1ec0421097484703f6 c38901acaf0bb0d2eeed629f673bfff1d7a5dd37
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('src/lib/iiko-price-import.ts')
+          text = path.read_text()
+          removal = '    const restoresClearedPrice = previous?.date === date && product.unit_price === null;\n'
+          assert text.count(removal) == 1
+          path.write_text(text.replace(removal, '').replace(' && !restoresClearedPrice', ''))
+          path = Path('tests/iiko-price-import.test.mjs')
+          text = path.read_text()
+          old = "assert.equal(previewIikoPrices(prices, links, products, last, aliases).updates[0].price, '150.00');"
+          assert text.count(old) == 1
+          path.write_text(text.replace(old, "assert.deepEqual(previewIikoPrices(prices, links, products, last, aliases).updates, []);").replace('allows an empty catalog price to be accepted again from the last receipt', 'keeps a cleared catalog price unconfirmed for an already processed receipt'))
+          PY
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build:web
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://cdiunbffdbyzmmthehic.supabase.co
+          EXPO_PUBLIC_SUPABASE_KEY: 'sb_publishable_tD1mIIXhCXAAx32nZz7ZYw_E4pdHuug'
+      - name: Stage verified static files
+        run: |
+          mapfile -t entries < <(find dist/_expo/static/js/web -maxdepth 1 -name 'entry-*.js')
+          test "${#entries[@]}" -eq 1
+          node --check "${entries[0]}"
+          ls -1 dist/_expo/static/js/web
+          cat dist/version.json
+          git switch --orphan codex/staged-layero-find-compare
+          git add -f dist/index.html dist/sw.js dist/version.json dist/_expo/static/js/web/*.js
+          git commit -m "Stage checked static web build for Layero"
+          git push origin HEAD:refs/heads/codex/staged-layero-find-compare
