@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as XLSX from 'xlsx';
-import { iikoEligibleSource, previewIikoPrices, readIikoPrices } from '../src/lib/iiko-price-import.ts';
+import { iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks } from '../src/lib/iiko-price-import.ts';
 
 const columns = [
   'Номенклатура ресторана', 'Поставщик', 'Номенклатура поставщика',
@@ -95,4 +95,27 @@ test('accepts a matching receipt to restore a missing invoice but preserves a ma
   assert.deepEqual(preview(prices, last, 'supplier', imported).updates[0].invoices, ['DX-42 · Ресторан A']);
   assert.equal(preview(prices, last, 'supplier', { ...imported, source: 'manual' }).unchanged, 1);
   assert.equal(preview(prices, last, 'supplier', { ...imported, invoices: ['DX-42'] }).unchanged, 1);
+});
+
+test('suggests a link only when name, supplier and unit identify one catalog position', () => {
+  const { prices } = report([receipt('2026-12-02', 150)], 'xlsx');
+  const line = prices[0];
+  const product = { id: 'p', name: 'Апероль', supplier_id: 'supplier', unit: 'бут (1 л)',
+    is_active: true, unit_price: null };
+  assert.deepEqual(suggestIikoLinks(prices, [product], aliases, new Set()), [
+    { source_key: line.key, product_id: 'p', supplier_id: 'supplier' },
+  ]);
+  assert.deepEqual(suggestIikoLinks(prices, [product], aliases, new Set([line.key])), []);
+  assert.deepEqual(suggestIikoLinks(prices, [{ ...product, unit: 'бут (0,7 л)' }], aliases, new Set()), []);
+  assert.deepEqual(suggestIikoLinks(prices, [product, { ...product, id: 'duplicate' }], aliases, new Set()), []);
+});
+
+test('allows an empty catalog price to be accepted again from the last receipt', () => {
+  const { prices } = report([receipt('2026-12-02', 150)], 'xlsx');
+  const links = [{ source_key: prices[0].key, product_id: 'p', supplier_id: 'supplier' }];
+  const last = [{ product_id: 'p', date: '2026-12-02', price: '150.00' }];
+  const products = [{ id: 'p', supplier_id: 'supplier', unit_price: null }];
+  assert.equal(previewIikoPrices(prices, links, products, last, aliases).updates[0].price, '150.00');
+  const conflicting = [{ ...last[0], price: '151.00' }];
+  assert.deepEqual(previewIikoPrices(prices, links, products, conflicting, aliases).updates, []);
 });

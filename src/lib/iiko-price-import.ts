@@ -128,6 +128,41 @@ export function iikoEligibleSource(
   return aliases.some((alias) => alias.supplier_id === supplierId && alias.inn === line.supplierInn);
 }
 
+const comparableName = (value: string) => clean(value).toLowerCase().replace(/ё/g, 'е');
+const comparableUnit = (value: string) => comparableName(value).replace(/\.$/, '');
+
+export function suggestIikoLinks(
+  lines: ReceiptPrice[], products: CatalogProduct[], aliases: IikoSupplierAlias[],
+  excludedKeys: Set<string>,
+): PriceImportLink[] {
+  const suppliersByInn = new Map<string, Set<string>>();
+  for (const alias of aliases) {
+    const suppliers = suppliersByInn.get(alias.inn) ?? new Set<string>();
+    suppliers.add(alias.supplier_id);
+    suppliersByInn.set(alias.inn, suppliers);
+  }
+  const candidates = new Map<string, CatalogProduct[]>();
+  for (const product of products) {
+    if (!product.is_active || !product.supplier_id) continue;
+    const key = JSON.stringify([product.supplier_id, comparableName(product.name), comparableUnit(product.unit)]);
+    const group = candidates.get(key) ?? [];
+    group.push(product);
+    candidates.set(key, group);
+  }
+
+  return lines.flatMap((line) => {
+    if (excludedKeys.has(line.key) || line.invalid || line.prices.length !== 1 || !line.prices[0]) return [];
+    const name = comparableName(line.item.replace(/\s*\([^()]*\)\s*$/, ''));
+    const matches = [...(suppliersByInn.get(line.supplierInn) ?? [])].flatMap((supplierId) =>
+      candidates.get(JSON.stringify([supplierId, name, comparableUnit(line.unit)])) ?? [],
+    );
+    const [product] = matches;
+    return matches.length === 1 && product.supplier_id && !product.price_check
+      ? [{ source_key: line.key, product_id: product.id, supplier_id: product.supplier_id }]
+      : [];
+  });
+}
+
 export function previewIikoPrices(
   prices: ReceiptPrice[], links: PriceImportLink[], products: ProductPrice[], lastImports: PriceImportLast[],
   aliases: IikoSupplierAlias[],
@@ -172,7 +207,8 @@ export function previewIikoPrices(
     const fillsMissingInvoice = previous?.date === date && invoices.length > 0 &&
       product.unit_price !== null && Number(product.unit_price) === Number(price) &&
       check?.source === 'iiko' && check.receipt_date === date && check.invoices.length === 0;
-    if (previous && date <= previous.date && !fillsMissingInvoice) {
+    const restoresClearedPrice = previous?.date === date && product.unit_price === null;
+    if (previous && date <= previous.date && !fillsMissingInvoice && !restoresClearedPrice) {
       if (date === previous.date) unchanged++;
       else older++;
       continue;

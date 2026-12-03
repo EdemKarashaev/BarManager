@@ -3,7 +3,7 @@ import { OrderCycleManager } from "@/components/order-cycle-manager";
 import type { OrderCycle } from "@/lib/orders-api";
 import { useAppTheme } from '@/providers/theme';
 import { OrderProductCreate } from "@/components/order-product-create";
-import { IikoPriceImport } from "@/components/iiko-price-import";
+import { IikoPriceImport, type IikoPriceReview } from "@/components/iiko-price-import";
 /* eslint-disable react-hooks/set-state-in-effect -- Reset remote data immediately when account or reporting period changes; stale data must not remain editable. */
 import {
   exportAllSuppliersZip,
@@ -175,15 +175,19 @@ const priceCheckDate = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric",
 });
 
-function PriceCheckCell({ product, disabled, onConfirm }: {
+const proposalAmount = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
+
+function PriceCheckCell({ product, disabled, onConfirm, review }: {
   product: CatalogProduct;
   disabled: boolean;
+  review?: IikoPriceReview;
   onConfirm: () => void;
 }) {
   const { mode } = useAppTheme();
   const os = getThemeos(mode);
   const check = product.unit_price !== null ? product.price_check : undefined;
   const receiptDate = check?.receipt_date?.split("-").reverse().join(".");
+  const suggestion = review?.suggestions.get(product.id);
 
   return (
     <View style={[os.cell, { width: 310, padding: 3 }]}>
@@ -196,6 +200,28 @@ function PriceCheckCell({ product, disabled, onConfirm }: {
               check.invoices.length ? "Накладные: " + check.invoices.join("; ") : "Номер накладной не сохранён",
             ].filter(Boolean).join(" · ")}
           </Text>
+        </View>
+      ) : suggestion && review ? (
+        <View style={{ backgroundColor: mode === "light" ? "#FFF5DF" : "#332B20", borderRadius: 5, padding: 5, gap: 3 }}>
+          <Text style={os.text}>Из файла: {proposalAmount.format(Number(suggestion.price))}</Text>
+          <Text style={os.muted}>
+            {suggestion.date.split("-").reverse().join(".")}
+            {suggestion.invoices.length ? " · " + suggestion.invoices.join("; ") : ""}
+          </Text>
+          <View style={[os.row, { gap: 5 }]}>
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`Подтвердить цену из файла: ${product.name}`}
+              disabled={disabled || review.busy}
+              onPress={() => review.accept(suggestion)} style={{ padding: 5 }}>
+              <Text style={[os.text, { fontSize: 13, fontWeight: "600" }]}>Подтвердить</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`Пропустить цену из файла: ${product.name}`}
+              disabled={disabled || review.busy}
+              onPress={() => review.dismiss(product.id)} style={{ padding: 5 }}>
+              <Text style={os.muted}>Пропустить</Text>
+            </Pressable>
+          </View>
         </View>
       ) : (
         <View style={{ backgroundColor: mode === "light" ? "#FDEEEF" : "#39252B", borderRadius: 5, padding: 5 }}>
@@ -1165,7 +1191,8 @@ export function OrdersAdmin({
               setCatalog={setCatalog}
               disabled={busy || loading}
             />
-          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading} />
+          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading}>
+          {(review) => <>
             <Choice
             value={editKind}
             options={[
@@ -1297,12 +1324,15 @@ export function OrdersAdmin({
                         <PriceCheckCell
                           product={p}
                           disabled={busy}
+                          review={review}
                           onConfirm={() => void saveCatalogCell("product_price", p.id, p.unit_price, p.supplier_id)}
                         />
                       </View>
                     ))}
             </View>
           </ScrollView>
+          </>}
+          </IikoPriceImport>
         </>
       )}
     </ScrollView>

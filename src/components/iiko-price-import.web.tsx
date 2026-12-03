@@ -1,24 +1,25 @@
 import { useState, type ChangeEvent } from 'react';
 import { orderError, ordersRpc, type Catalog } from '@/lib/orders-api';
 import {
-  iikoEligibleSource, previewIikoPrices, readIikoPrices,
+  iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks,
   type IikoSupplierAlias, type PriceImportLast, type PriceImportLink,
 } from '@/lib/iiko-price-import';
 import { normalizeSearch } from '@/lib/recipe-model';
 import { useAppTheme } from '@/providers/theme';
-import type { IikoPriceImportProps } from './iiko-price-import';
+import type { IikoPriceImportProps, IikoPriceSuggestion } from './iiko-price-import';
 
 type ImportState = { links: PriceImportLink[]; last: PriceImportLast[]; suppliers: IikoSupplierAlias[] };
 type ImportFile = ReturnType<typeof readIikoPrices>;
 const emptyState: ImportState = { links: [], last: [], suppliers: [] };
 const amount = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
 
-export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImportProps) {
+export function IikoPriceImport({ catalog, setCatalog, disabled, children }: IikoPriceImportProps) {
   const { colors } = useAppTheme();
   const [file, setFile] = useState<ImportFile | null>(null);
   const [fileName, setFileName] = useState('');
   const [state, setState] = useState(emptyState);
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [productQuery, setProductQuery] = useState('');
   const [productId, setProductId] = useState('');
   const [sourceQuery, setSourceQuery] = useState('');
@@ -65,7 +66,12 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
   const current = sourceOptions.find((line) => line.key === sourceKey);
   const linkedId = current ? active.get(current.key)?.product_id : undefined;
   const sourceConflict = !!current && (current.invalid || current.prices.length !== 1 || !current.prices[0]);
-  const preview = previewIikoPrices(lines, [...active.values()], products, state.last, state.suppliers);
+  const inferred = suggestIikoLinks(lines, products, state.suppliers, new Set([...saved.keys(), ...Object.keys(edits)]));
+  const preview = previewIikoPrices(lines, [...active.values(), ...inferred], products, state.last, state.suppliers);
+  const suggestions = new Map(preview.updates
+    .filter((entry) => !byProduct.get(entry.product_id)?.price_check && !dismissed.has(entry.product_id))
+    .map((entry) => [entry.product_id, entry]));
+  const bulkUpdates = preview.updates.filter((entry) => byProduct.get(entry.product_id)?.price_check);
   const locked = working || disabled;
   const control = {
     background: colors.input, color: colors.text, border: '1px solid ' + colors.border,
@@ -90,6 +96,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
     setFile(null);
     setFileName('');
     setEdits({});
+    setDismissed(new Set());
     setProductQuery('');
     chooseProduct('');
     try {
@@ -106,17 +113,27 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
     }
   }
 
-  async function apply(linksOnly: boolean) {
+  async function apply(linksOnly: boolean, suggestion?: IikoPriceSuggestion) {
+    if (locked) return;
+    const links = suggestion ? [
+      ...changes.filter((link) => suggestion.source_keys.includes(link.source_key)),
+      ...inferred.filter((link) => suggestion.source_keys.includes(link.source_key))
+        .map((link) => ({ ...link, previous_product_id: null, confirmed: true })),
+    ] : changes;
+    const prices = suggestion ? [suggestion] : linksOnly ? [] : bulkUpdates;
     setWorking(true);
     setError('');
     setMessage('');
     try {
       const result = await ordersRpc<{ updated: number; checked: number; state: ImportState }>('bm_orders_iiko_prices_apply', {
-        p_links: changes,
-        p_prices: linksOnly ? [] : preview.updates,
+        p_links: links,
+        p_prices: prices,
       });
       setState(result.state);
-      setEdits({});
+      const savedKeys = new Set(links.map((link) => link.source_key));
+      setEdits((drafts) => Object.fromEntries(
+        Object.entries(drafts).filter(([key]) => !savedKeys.has(key)),
+      ));
       setConfirmed(false);
       setMessage(linksOnly ? 'Связи сохранены. Цены ждут подтверждения.'
         : 'Сверено цен: ' + result.checked + '. Изменено цен: ' + result.updated + '.');
@@ -129,6 +146,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
   }
 
   return (
+    <>
     <section aria-label="Импорт цен из iiko" style={{
       background: colors.surface, border: '1px solid ' + colors.border, borderRadius: 10,
       padding: 14, marginBottom: 8, color: colors.text, fontSize: 14, fontFamily: 'system-ui, sans-serif',
@@ -219,10 +237,11 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
               Требуют проверки цены: {preview.conflicts.map((id) => byProduct.get(id)?.name).join(', ')}.
             </div>}
             {preview.older > 0 && <div>Пропущено более старых цен: {preview.older}.</div>}
-            {preview.updates.length > 0 && <div style={{ overflow: 'auto', maxHeight: 250 }}>
+            {suggestions.size > 0 && <div>Предложения в таблице товаров: {suggestions.size}.</div>}
+            {bulkUpdates.length > 0 && <div style={{ overflow: 'auto', maxHeight: 250 }}>
               <table style={{ width: '100%', textAlign: 'left', borderSpacing: 8 }}>
                 <thead><tr><th>Товар Bar Manager</th><th>Было</th><th>Из iiko</th><th>Поставка</th></tr></thead>
-                <tbody>{preview.updates.map((price) => <tr key={price.product_id}>
+                <tbody>{bulkUpdates.map((price) => <tr key={price.product_id}>
                   <td>{byProduct.get(price.product_id)?.name}</td>
                   <td>{price.expected_price === null ? '—' : amount.format(Number(price.expected_price))}</td>
                   <td>{amount.format(Number(price.price))}</td>
@@ -238,12 +257,19 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button type="button" onClick={() => void apply(true)} disabled={locked || !changes.length}
                 style={control}>Сохранить привязки{changes.length ? ' (' + changes.length + ')' : ''}</button>
-              <button type="button" onClick={() => void apply(false)} disabled={locked || !preview.updates.length}
-                style={{ ...control, borderColor: colors.primary }}>Сверить и обновить цены{preview.updates.length ? ' (' + preview.updates.length + ')' : ''}</button>
+              <button type="button" onClick={() => void apply(false)} disabled={locked || !bulkUpdates.length}
+                style={{ ...control, borderColor: colors.primary }}>Обновить ранее сверенные цены{bulkUpdates.length ? ' (' + bulkUpdates.length + ')' : ''}</button>
             </div>
           </>}
         </div>
       </details>
     </section>
+    {children({
+      suggestions,
+      busy: locked,
+      accept: (price) => void apply(false, price),
+      dismiss: (id) => setDismissed((current) => new Set(current).add(id)),
+    })}
+    </>
   );
 }
