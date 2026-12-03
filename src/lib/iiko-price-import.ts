@@ -163,6 +163,71 @@ export function suggestIikoLinks(
   });
 }
 
+type SimilarIikoMatch = { line: ReceiptPrice; product: CatalogProduct; score: number };
+
+function nameBigrams(name: string) {
+  const text = comparableName(name).replace(/[^\p{L}]/gu, '');
+  return new Set(Array.from({ length: Math.max(0, text.length - 1) }, (_, index) =>
+    text.slice(index, index + 2)));
+}
+
+function nameSimilarity(left: Set<string>, right: Set<string>) {
+  if (left.size < 3 || right.size < 3) return 0;
+  let common = 0;
+  for (const pair of left) if (right.has(pair)) common++;
+  return 2 * common / (left.size + right.size);
+}
+
+function packageSize(text: string, useBareDecimal = false) {
+  const values = new Set<string>();
+  for (const [, number, unit] of comparableName(text).matchAll(
+    /(\d+(?:[.,]\d+)?)\s*(мл|ml|л|l|кг|kg|г|g)(?![\p{L}\d])/gu,
+  )) {
+    const mass = ['г', 'g', 'кг', 'kg'].includes(unit);
+    const scale = ['л', 'l', 'кг', 'kg'].includes(unit) ? 1000 : 1;
+    values.add((mass ? 'g:' : 'ml:') + Math.round(Number(number.replace(',', '.')) * scale));
+  }
+  if (values.size === 1) return [...values][0];
+  const bare = useBareDecimal && values.size === 0 && text.match(/(?:^|\s)([01][.,]\d{1,2})$/);
+  return bare ? 'unknown:' + Math.round(Number(bare[1].replace(',', '.')) * 1000) : undefined;
+}
+
+export function findSimilarIikoMatches(
+  lines: ReceiptPrice[], products: CatalogProduct[], aliases: IikoSupplierAlias[],
+  excludedKeys: ReadonlySet<string>,
+): SimilarIikoMatch[] {
+  const productsBySupplier = new Map<string, { product: CatalogProduct; name: Set<string>; size?: string }[]>();
+  for (const product of products) {
+    if (!product.is_active || !product.supplier_id) continue;
+    const group = productsBySupplier.get(product.supplier_id) ?? [];
+    group.push({ product, name: nameBigrams(product.name), size: packageSize(product.name, true) });
+    productsBySupplier.set(product.supplier_id, group);
+  }
+  const eligible = new Map<string, Set<string>>();
+  for (const alias of aliases) {
+    const suppliers = eligible.get(alias.inn) ?? new Set<string>();
+    suppliers.add(alias.supplier_id);
+    eligible.set(alias.inn, suppliers);
+  }
+
+  return lines.flatMap((line) => {
+    const suppliers = eligible.get(line.supplierInn);
+    if (!suppliers || excludedKeys.has(line.key) || line.invalid || !line.date ||
+        line.prices.length !== 1 || !line.prices[0]) return [];
+    const article = nameBigrams(line.article.replace(/\s*\([^()]*\)\s*$/, ''));
+    const restaurantItem = nameBigrams(line.item.replace(/\s*\([^()]*\)\s*$/, ''));
+    const size = packageSize(line.unit) ?? packageSize(line.article);
+    return [...suppliers].flatMap((supplierId) =>
+      (productsBySupplier.get(supplierId) ?? []).flatMap(({ product, name, size: catalogSize }) => {
+        if (size && catalogSize && size !== catalogSize &&
+            catalogSize !== 'unknown:' + size.split(':')[1]) return [];
+        const score = Math.max(nameSimilarity(name, article), 0.9 * nameSimilarity(name, restaurantItem));
+        return score >= 0.53 ? [{ line, product, score }] : [];
+      }),
+    ).sort((a, b) => b.score - a.score).slice(0, 3);
+  }).sort((a, b) => b.score - a.score || b.line.date.localeCompare(a.line.date));
+}
+
 export function previewIikoPrices(
   prices: ReceiptPrice[], links: PriceImportLink[], products: ProductPrice[], lastImports: PriceImportLast[],
   aliases: IikoSupplierAlias[],

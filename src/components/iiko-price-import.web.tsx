@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { orderError, ordersRpc, type Catalog } from '@/lib/orders-api';
 import {
-  iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks,
+  findSimilarIikoMatches, iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks,
   type IikoSupplierAlias, type PriceImportLast, type PriceImportLink,
 } from '@/lib/iiko-price-import';
 import { normalizeSearch } from '@/lib/recipe-model';
@@ -13,10 +13,11 @@ type ImportFile = ReturnType<typeof readIikoPrices>;
 const emptyState: ImportState = { links: [], last: [], suppliers: [] };
 const amount = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
 
-export function IikoPriceImport({ catalog, setCatalog, disabled, children }: IikoPriceImportProps) {
+export function IikoPriceImport({ catalog, setCatalog, disabled, onCompare, children }: IikoPriceImportProps) {
   const { colors } = useAppTheme();
   const [file, setFile] = useState<ImportFile | null>(null);
   const [fileName, setFileName] = useState('');
+  const [compared, setCompared] = useState(false);
   const [state, setState] = useState(emptyState);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
@@ -66,12 +67,19 @@ export function IikoPriceImport({ catalog, setCatalog, disabled, children }: Iik
   const current = sourceOptions.find((line) => line.key === sourceKey);
   const linkedId = current ? active.get(current.key)?.product_id : undefined;
   const sourceConflict = !!current && (current.invalid || current.prices.length !== 1 || !current.prices[0]);
-  const inferred = suggestIikoLinks(lines, products, state.suppliers, new Set([...saved.keys(), ...Object.keys(edits)]));
-  const preview = previewIikoPrices(lines, [...active.values(), ...inferred], products, state.last, state.suppliers);
+  const excludedKeys = new Set([...saved.keys(), ...Object.keys(edits)]);
+  const inferred = compared ? suggestIikoLinks(lines, products, state.suppliers, excludedKeys) : [];
+  const preview = previewIikoPrices(compared ? lines : [], [...active.values(), ...inferred], products, state.last, state.suppliers);
   const suggestions = new Map(preview.updates
-    .filter((entry) => !byProduct.get(entry.product_id)?.price_check && !dismissed.has(entry.product_id))
+    .filter((entry) => !dismissed.has(entry.product_id))
     .map((entry) => [entry.product_id, entry]));
-  const bulkUpdates = preview.updates.filter((entry) => byProduct.get(entry.product_id)?.price_check);
+  const possibleMatches = compared ? findSimilarIikoMatches(
+    lines, products, state.suppliers, new Set([...excludedKeys, ...inferred.map((link) => link.source_key)]),
+  ).filter(({ product }) => !suggestions.has(product.id)) : [];
+  const bulkUpdates = [...suggestions.values()].filter((entry) =>
+    byProduct.get(entry.product_id)?.price_check &&
+    entry.source_keys.every((key) => saved.has(key) && !Object.hasOwn(edits, key)),
+  );
   const locked = working || disabled;
   const control = {
     background: colors.input, color: colors.text, border: '1px solid ' + colors.border,
@@ -95,6 +103,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled, children }: Iik
     setMessage('');
     setFile(null);
     setFileName('');
+    setCompared(false);
     setEdits({});
     setDismissed(new Set());
     setProductQuery('');
@@ -164,9 +173,52 @@ export function IikoPriceImport({ catalog, setCatalog, disabled, children }: Iik
           {message && <div role="status" style={{ color: colors.success }}>{message}</div>}
           {file && <>
             <div style={{ color: colors.muted, overflowWrap: 'anywhere' }}>
-              {fileName} · строк: {file.scanned} · вариантов без привязки: {preview.unlinked}
+              {fileName} · строк поставок: {file.scanned}
               {file.skipped > 0 && ' · неполных строк: ' + file.skipped}
             </div>
+            <button type="button" disabled={locked}
+              style={{ ...control, justifySelf: 'start', borderColor: colors.primary, fontWeight: 600 }}
+              onClick={() => {
+                setError('');
+                setMessage('');
+                setDismissed(new Set());
+                setCompared(true);
+                onCompare();
+              }}>Найти и сравнить</button>
+            {compared && <>
+              <div role="status">
+                Предложений в каталоге: {suggestions.size} ·
+                {' '}похожих соответствий для проверки: {possibleMatches.length} ·
+                {' '}позиций файла без привязки: {preview.unlinked}
+              </div>
+              {possibleMatches.length > 0 && <div style={{ overflow: 'auto', maxHeight: 360 }}>
+                <table style={{ width: '100%', textAlign: 'left', borderSpacing: 8 }}>
+                  <thead><tr>
+                    <th>Товар в каталоге</th><th>Текущая цена</th><th>Позиция в накладной</th>
+                    <th>Цена из файла</th><th>Сопоставление</th>
+                  </tr></thead>
+                  <tbody>{possibleMatches.map(({ line, product }) => <tr key={JSON.stringify([line.key, product.id])}>
+                    <td>{product.name}<div style={{ color: colors.muted }}>
+                      {supplierNames.get(product.supplier_id ?? '')} · {product.unit}
+                    </div></td>
+                    <td>{product.unit_price === null ? '—' : amount.format(Number(product.unit_price))}</td>
+                    <td>{line.article}<div style={{ color: colors.muted }}>
+                      {line.unit} · {line.date}{line.invoices[0] ? ' · ' + line.invoices[0] : ''}
+                    </div></td>
+                    <td>{amount.format(Number(line.prices[0]))}</td>
+                    <td><button type="button" disabled={locked} style={control}
+                      aria-label={`Товар и фасовка совпадают: ${product.name}, ${line.article}`}
+                      onClick={() => {
+                        setEdits((drafts) => ({ ...drafts, [line.key]: product.id }));
+                        setDismissed((current) => new Set([...current].filter((id) => id !== product.id)));
+                      }}>Товар и фасовка совпадают</button></td>
+                  </tr>)}</tbody>
+                </table>
+              </div>}
+            </>}
+            <details>
+            <summary style={{ cursor: 'pointer' }}>Сопоставить вручную</summary>
+            <div style={{ ...grid, gap: 12, marginTop: 8 }}>
             <label style={grid}>
               Найти товар в каталоге заказов
               <input value={productQuery} onChange={(event) => setProductQuery(event.target.value)} disabled={locked}
@@ -233,15 +285,16 @@ export function IikoPriceImport({ catalog, setCatalog, disabled, children }: Iik
                 </>}
               </div>}
             </div>}
+            </div>
+            </details>
             {preview.conflicts.length > 0 && <div style={{ color: colors.error }}>
               Требуют проверки цены: {preview.conflicts.map((id) => byProduct.get(id)?.name).join(', ')}.
             </div>}
             {preview.older > 0 && <div>Пропущено более старых цен: {preview.older}.</div>}
-            {suggestions.size > 0 && <div>Предложения в таблице товаров: {suggestions.size}.</div>}
-            {bulkUpdates.length > 0 && <div style={{ overflow: 'auto', maxHeight: 250 }}>
+            {suggestions.size > 0 && <div style={{ overflow: 'auto', maxHeight: 250 }}>
               <table style={{ width: '100%', textAlign: 'left', borderSpacing: 8 }}>
                 <thead><tr><th>Товар Bar Manager</th><th>Было</th><th>Из iiko</th><th>Поставка</th></tr></thead>
-                <tbody>{bulkUpdates.map((price) => <tr key={price.product_id}>
+                <tbody>{[...suggestions.values()].map((price) => <tr key={price.product_id}>
                   <td>{byProduct.get(price.product_id)?.name}</td>
                   <td>{price.expected_price === null ? '—' : amount.format(Number(price.expected_price))}</td>
                   <td>{amount.format(Number(price.price))}</td>

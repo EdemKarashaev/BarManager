@@ -191,7 +191,7 @@ function PriceCheckCell({ product, disabled, onConfirm, review }: {
 
   return (
     <View style={[os.cell, { width: 310, padding: 3 }]}>
-      {check ? (
+      {check && !suggestion ? (
         <View style={{ padding: 5, gap: 2 }}>
           <Text style={os.text}>Сверено {priceCheckDate.format(new Date(check.checked_at))}</Text>
           <Text style={os.muted}>
@@ -1191,7 +1191,8 @@ export function OrdersAdmin({
               setCatalog={setCatalog}
               disabled={busy || loading}
             />
-          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading}>
+          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading}
+            onCompare={() => { setEditKind("product"); setQuery(""); }}>
           {(review) => <>
             <Choice
             value={editKind}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as XLSX from 'xlsx';
-import { iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks } from '../src/lib/iiko-price-import.ts';
+import { findSimilarIikoMatches, iikoEligibleSource, previewIikoPrices, readIikoPrices, suggestIikoLinks } from '../src/lib/iiko-price-import.ts';
 
 const columns = [
   'Номенклатура ресторана', 'Поставщик', 'Номенклатура поставщика',
@@ -118,4 +118,20 @@ test('allows an empty catalog price to be accepted again from the last receipt',
   assert.equal(previewIikoPrices(prices, links, products, last, aliases).updates[0].price, '150.00');
   const conflicting = [{ ...last[0], price: '151.00' }];
   assert.deepEqual(previewIikoPrices(prices, links, products, conflicting, aliases).updates, []);
+});
+
+
+test('finds catalog candidates for a supplier description without silently linking them', () => {
+  const row = receipt('2026-12-02', 728, 'Ресторан A', 'бут (0.7 л)');
+  row[0] = 'ДЖИН ХАУЗ/ БОСФОРД(06802)';
+  row[2] = 'Джин "БОСФОРД"(0100606940280000258)';
+  const { prices } = report([row], 'xlsx');
+  const catalog = [
+    { id: 'matching', name: 'Джин босфорт 0,7', supplier_id: 'supplier', unit: 'ед. заказа', is_active: true },
+    { id: 'other-pack', name: 'Джин босфорт 1 л', supplier_id: 'supplier', unit: 'ед. заказа', is_active: true },
+    { id: 'other-supplier', name: 'Джин босфорт', supplier_id: 'other', unit: 'ед. заказа', is_active: true },
+  ];
+  assert.deepEqual(findSimilarIikoMatches(prices, catalog, aliases, new Set()).map(({ product }) => product.id), ['matching']);
+  assert.deepEqual(findSimilarIikoMatches(prices, catalog, aliases, new Set([prices[0].key])), []);
+  assert.deepEqual(previewIikoPrices(prices, [], catalog, [], aliases).updates, []);
 });
