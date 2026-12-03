@@ -16,6 +16,7 @@ import {
   ordersRpc,
   orderStatus,
   type Catalog,
+  type CatalogProduct,
   type Order,
   type OrderContext,
 } from "@/lib/orders-api";
@@ -170,6 +171,53 @@ function CatalogEditCell(props: CatalogEditCellProps) {
     </View>
   );
 }
+const priceCheckDate = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric",
+});
+
+function PriceCheckCell({ product, disabled, onConfirm }: {
+  product: CatalogProduct;
+  disabled: boolean;
+  onConfirm: () => void;
+}) {
+  const { mode } = useAppTheme();
+  const os = getThemeos(mode);
+  const check = product.unit_price !== null ? product.price_check : undefined;
+  const receiptDate = check?.receipt_date?.split("-").reverse().join(".");
+
+  return (
+    <View style={[os.cell, { width: 310, padding: 3 }]}>
+      {check ? (
+        <View style={{ padding: 5, gap: 2 }}>
+          <Text style={os.text}>Сверено {priceCheckDate.format(new Date(check.checked_at))}</Text>
+          <Text style={os.muted}>
+            {check.source === "manual" ? "Вручную · накладная не указана" : [
+              receiptDate && "Поставка " + receiptDate,
+              check.invoices.length ? "Накладные: " + check.invoices.join("; ") : "Номер накладной не сохранён",
+            ].filter(Boolean).join(" · ")}
+          </Text>
+        </View>
+      ) : (
+        <View style={{ backgroundColor: mode === "light" ? "#FDEEEF" : "#39252B", borderRadius: 5, padding: 5 }}>
+          <Text style={os.error}>Цена не сверена</Text>
+          {product.unit_price !== null && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Подтвердить текущую цену: ${product.name}`}
+              disabled={disabled}
+              onPress={onConfirm}
+              style={{ alignSelf: "flex-start", paddingVertical: 5, opacity: disabled ? 0.5 : 1 }}>
+              <Text style={[os.text, { fontSize: 13, textDecorationLine: "underline" }]}>
+                Подтвердить текущую цену
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
 function SupplierDropdown({
   value,
   suppliers,
@@ -583,7 +631,7 @@ export function OrdersAdmin({
   }
 
   async function saveCatalogCell(
-    kind: "supplier" | "product",
+    kind: "supplier" | "product_price" | "product_supplier",
     id: string,
     nextAmount: string | null,
     supplierId: string | null = null,
@@ -597,10 +645,12 @@ export function OrdersAdmin({
         p_kind: kind,
         p_id: id,
         p_amount: nextAmount,
-        p_supplier: kind === "product" ? supplierId : null,
+        p_supplier: kind === "supplier" ? null : supplierId,
       });
       setCatalog(await ordersRpc<Catalog>("bm_orders_catalog"));
-      setMessage("Каталог обновлён. В отправленных заказах прежние цены сохранены.");
+      setMessage(kind === "product_price" && nextAmount !== null
+        ? "Цена отмечена как сверенная вручную."
+        : "Каталог обновлён. В отправленных заказах прежние цены сохранены.");
       return true;
     } catch (e) {
       setError("Не удалось сохранить изменение: " + orderError(e));
@@ -1146,7 +1196,10 @@ export function OrdersAdmin({
                 <Text style={os.cell}>
                   {editKind === "supplier" ? "Минимум, ₽" : "Цена, ₽"}
                 </Text>
-                {editKind === "product" && <Text style={[os.cell, { width: 230 }]}>Поставщик</Text>}
+                {editKind === "product" && <>
+                  <Text style={[os.cell, { width: 230 }]}>Поставщик</Text>
+                  <Text style={[os.cell, { width: 310 }]}>Проверка цены</Text>
+                </>}
                 {editKind === "supplier" && (
                   <Text style={[os.cell, {
                     width: 170,
@@ -1232,14 +1285,19 @@ export function OrdersAdmin({
                           label={`Цена: ${p.name}`}
                           value={p.unit_price}
                           disabled={busy}
-                          onSave={(value) => saveCatalogCell("product", p.id, value, p.supplier_id)}
+                          onSave={(value) => saveCatalogCell("product_price", p.id, value, p.supplier_id)}
                         />
                         <SupplierDropdown
                           value={p.supplier_id}
                           suppliers={catalog.suppliers}
                           productName={p.name}
                           disabled={busy}
-                          onChange={(id) => saveCatalogCell("product", p.id, p.unit_price, id)}
+                          onChange={(id) => saveCatalogCell("product_supplier", p.id, null, id)}
+                        />
+                        <PriceCheckCell
+                          product={p}
+                          disabled={busy}
+                          onConfirm={() => void saveCatalogCell("product_price", p.id, p.unit_price, p.supplier_id)}
                         />
                       </View>
                     ))}

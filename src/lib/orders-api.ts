@@ -5,6 +5,12 @@ export type OrderContext = {
   locationId: string | null;
   locations: Location[];
 };
+export type OrderPriceCheck = {
+  checked_at: string;
+  source: "manual" | "iiko";
+  receipt_date: string | null;
+  invoices: string[];
+};
 export type CatalogProduct = {
   id: string;
   name: string;
@@ -13,6 +19,7 @@ export type CatalogProduct = {
   unit: string;
   unit_price: string | null;
   is_active: boolean;
+  price_check?: OrderPriceCheck;
 };
 export type CatalogSupplier = {
   id: string;
