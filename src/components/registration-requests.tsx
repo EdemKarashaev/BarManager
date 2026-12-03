@@ -24,6 +24,9 @@ type Request = {
   role_name: string;
   location_id: string;
   location_name: string;
+  assigned_role_name?: string | null;
+  assigned_location_name?: string | null;
+  assigned_role_id?: number | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   rejection_reason: string | null;
@@ -47,6 +50,7 @@ export function RegistrationRequests() {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const lock = useRef(false);
+  const assigningAdministrator = role === '2';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,7 +59,7 @@ export function RegistrationRequests() {
     try {
       const [list, options] = await Promise.all([
         supabase.rpc('bm_registration_list'),
-        supabase.rpc('bm_registration_options'),
+        supabase.rpc('bm_staff_assignment_options'),
       ]);
 
       if (list.error) throw list.error;
@@ -91,9 +95,7 @@ export function RegistrationRequests() {
   ) {
     if (lock.current) return;
 
-
-
-    if (action === 'approved' && (!role || !restaurant)) {
+    if (action === 'approved' && (!role || (!assigningAdministrator && !restaurant))) {
       setError('Выберите ресторан и должность.');
       return;
     }
@@ -115,7 +117,7 @@ export function RegistrationRequests() {
           p_request_id: item.id,
           p_action: action,
           p_role_id: action === 'approved' ? Number(role) : null,
-          p_location_id: action === 'approved' ? restaurant : null,
+          p_location_id: action === 'approved' && !assigningAdministrator ? restaurant : null,
           p_reason: action === 'rejected' ? reason.trim() : null,
         }
       );
@@ -246,11 +248,13 @@ export function RegistrationRequests() {
           </Text>
 
           <Text style={{ color: colors.text }}>
-            Ресторан: {item.location_name}
+            Ресторан: {item.assigned_role_id === 2
+              ? 'Все рестораны'
+              : item.assigned_location_name ?? item.location_name}
           </Text>
 
           <Text style={{ color: colors.text }}>
-            Должность: {item.role_name}
+            Должность: {item.assigned_role_name ?? item.role_name}
           </Text>
 
           <Text style={{ color: colors.muted, fontSize: 12 }}>
@@ -297,34 +301,32 @@ export function RegistrationRequests() {
               ))}
             </View>
 
-            <Text style={{
-              color: colors.muted,
-              fontWeight: '600',
-            }}>
-              Выберите ресторан
-            </Text>
+            {assigningAdministrator ? (
+              <Text style={{ color: colors.muted }}>Доступ ко всем ресторанам</Text>
+            ) : <>
+              <Text style={{ color: colors.muted, fontWeight: '600' }}>
+                Выберите ресторан
+              </Text>
 
-            <View style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 6,
-            }}>
-              {restaurants.map(option => (
-                <View key={String(option.id)}>
-                  {button(
-                    option.name,
-                    () => setRestaurant(String(option.id)),
-                    restaurant === String(option.id)
-                  )}
-                </View>
-              ))}
-            </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {restaurants.map(option => (
+                  <View key={String(option.id)}>
+                    {button(
+                      option.name,
+                      () => setRestaurant(String(option.id)),
+                      restaurant === String(option.id)
+                    )}
+                  </View>
+                ))}
+              </View>
+            </>}
 
             {!rejecting && <>
               {button(
-                'Подтвердить',
+                assigningAdministrator ? 'Принять как администратора' : 'Подтвердить',
                 () => void review(item, 'approved'),
-                true
+                true,
+                !role || (!assigningAdministrator && !restaurant)
               )}
               {button('Отклонить', () => setRejecting(true))}
             </>}
