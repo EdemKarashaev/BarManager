@@ -11,109 +11,281 @@ internal static class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
-        if (args.Length > 0)
-        {
-            try
-            {
-                if (args[0] == "--preview" && args.Length == 3)
-                {
-                    var data = LabelFile.Read(args[1]);
-                    LabelPreviewExporter.Save(data, args[2]);
-                    Console.WriteLine("PNG создан: " + args[2]);
-                    return;
-                }
-
-                if (args[0] == "--print" && args.Length == 4)
-                {
-                    var data = LabelFile.Read(args[1]);
-
-                    if (!int.TryParse(args[3], out int copies)
-                        || copies < 1 || copies > 100)
-                        throw new ArgumentException(
-                            "Количество: от 1 до 100.");
-
-                    PrinterService.PrintLabel(
-                        args[2], data, copies);
-
-                    Console.WriteLine(
-                        "Задание передано Windows.");
-                    return;
-                }
-
-                throw new ArgumentException(
-                    "Неизвестная команда.");
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine(ex.Message);
-                Environment.ExitCode = 1;
-                return;
-            }
-        }
-
-
-        Console.WriteLine("================================");
-        Console.WriteLine(" KETCH UP");
-        Console.WriteLine(" Bar Manager Print Service");
-        Console.WriteLine(" Version 0.3.0");
-        Console.WriteLine("================================");
-
         try
         {
-            var printers = PrinterSettings.InstalledPrinters
-                .Cast<string>()
-                .ToArray();
-
-            if (printers.Length == 0)
+            if (args.Length > 0)
             {
-                Console.WriteLine("Принтеры не найдены.");
+                RunCommand(args);
                 return;
             }
 
-            Console.WriteLine();
-            Console.WriteLine("Доступные принтеры:");
-
-            for (int i = 0; i < printers.Length; i++)
-            {
-                Console.WriteLine($"{i + 1}. {printers[i]}");
-            }
-
-            Console.WriteLine("0. Выход");
-            Console.Write("Выберите принтер: ");
-
-            if (!int.TryParse(Console.ReadLine(), out int choice)
-                || choice < 1
-                || choice > printers.Length)
-            {
-                return;
-            }
-
-            string printer = printers[choice - 1];
-
-            Console.WriteLine();
-            Console.WriteLine($"Выбран: {printer}");
-            Console.Write("Напечатать тестовую этикетку? (y/n): ");
-
-            if (Console.ReadLine()?.Trim().ToLowerInvariant() != "y")
-                return;
-
-            PrinterService.PrintTest(printer);
-
-            Console.WriteLine();
-            Console.WriteLine(
-                "Задание передано в очередь печати Windows."
-            );
+            RunMenu();
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Ошибка: {ex.Message}");
+            Console.Error.WriteLine($"Ошибка: {ex.Message}");
             Environment.ExitCode = 1;
+
+            if (args.Length == 0)
+            {
+                Console.WriteLine("Нажмите Enter для выхода.");
+                Console.ReadLine();
+            }
         }
-        finally
+    }
+
+    private static void RunCommand(string[] args)
+    {
+        if (args[0] == "--preview" && args.Length == 3)
         {
+            var data = LabelFile.Read(args[1]);
+            LabelPreviewExporter.Save(data, args[2]);
+
+            Console.WriteLine("PNG создан: " + args[2]);
+            return;
+        }
+
+        if (args[0] == "--print" && args.Length == 4)
+        {
+            var data = LabelFile.Read(args[1]);
+
+            PrinterService.PrintLabel(
+                args[2], data, ReadCopies(args[3]));
+
+            Console.WriteLine("Задание передано Windows.");
+            return;
+        }
+
+        if (args[0] == "--print-saved" && args.Length == 3)
+        {
+            var config = DeviceConfig.Load();
+            EnsurePrinter(config.PrinterName);
+
+            var data = LabelFile.Read(args[1]);
+
+            PrinterService.PrintLabel(
+                config.PrinterName,
+                data,
+                ReadCopies(args[2]));
+
+            Console.WriteLine("Задание передано Windows.");
+            return;
+        }
+
+        throw new ArgumentException("Неизвестная команда.");
+    }
+
+    private static int ReadCopies(string value)
+    {
+        if (!int.TryParse(value, out int copies)
+            || copies < 1 || copies > 100)
+        {
+            throw new ArgumentException(
+                "Количество: от 1 до 100.");
+        }
+
+        return copies;
+    }
+
+    private static bool PrinterExists(string name)
+    {
+        return !string.IsNullOrWhiteSpace(name)
+            && PrinterSettings.InstalledPrinters
+                .Cast<string>()
+                .Contains(
+                    name,
+                    StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void EnsurePrinter(string name)
+    {
+        if (!PrinterExists(name))
+        {
+            throw new InvalidOperationException(
+                "Принтер не настроен или недоступен.");
+        }
+    }
+
+    private static void RunMenu()
+    {
+        var config = DeviceConfig.Load();
+
+        while (true)
+        {
+            Console.Clear();
+            Console.WriteLine("================================");
+            Console.WriteLine(" KETCH UP");
+            Console.WriteLine(" Bar Manager Print Service");
+            Console.WriteLine(" Version 0.4.0");
+            Console.WriteLine("================================");
             Console.WriteLine();
-            Console.WriteLine("Нажмите Enter для выхода.");
+
+            Console.WriteLine(
+                "Принтер: " +
+                (string.IsNullOrWhiteSpace(config.PrinterName)
+                    ? "Не настроен"
+                    : config.PrinterName));
+
+            Console.WriteLine(
+                "Статус: " +
+                (PrinterExists(config.PrinterName)
+                    ? "Установлен в Windows"
+                    : "Не настроен или отсутствует"));
+
+            Console.WriteLine("Формат: 58 x 60 мм");
+            Console.WriteLine();
+            Console.WriteLine("1. Выбрать принтер");
+            Console.WriteLine("2. Тестовая печать");
+            Console.WriteLine("3. Печать этикетки из JSON");
+            Console.WriteLine("4. Сбросить настройки принтера");
+            Console.WriteLine("0. Выход");
+            Console.WriteLine();
+            Console.Write("Выберите действие: ");
+
+            string? action = Console.ReadLine()?.Trim();
+
+            if (action is null || action == "0")
+                return;
+
+            try
+            {
+                switch (action)
+                {
+                    case "1":
+                        config = SelectPrinter(config);
+                        break;
+
+                    case "2":
+                        EnsurePrinter(config.PrinterName);
+
+                        Console.Write(
+                            "Напечатать тестовую этикетку? (y/n): ");
+
+                        if (Console.ReadLine()?.Trim()
+                            .ToLowerInvariant() == "y")
+                        {
+                            PrinterService.PrintTest(
+                                config.PrinterName);
+
+                            Console.WriteLine(
+                                "Задание передано Windows.");
+                        }
+
+                        break;
+
+                    case "3":
+                        EnsurePrinter(config.PrinterName);
+
+                        Console.Write("Путь к JSON: ");
+
+                        string path = Console.ReadLine()
+                            ?.Trim().Trim('"') ?? "";
+
+                        var data = LabelFile.Read(path);
+
+                        Console.Write("Количество: ");
+
+                        int copies = ReadCopies(
+                            Console.ReadLine() ?? "");
+
+                        Console.WriteLine(
+                            $"Продукт: {data.Name}");
+
+                        Console.Write(
+                            "Подтвердить печать? (y/n): ");
+
+                        if (Console.ReadLine()?.Trim()
+                            .ToLowerInvariant() == "y")
+                        {
+                            PrinterService.PrintLabel(
+                                config.PrinterName,
+                                data,
+                                copies);
+
+                            Console.WriteLine(
+                                "Задание передано Windows.");
+                        }
+
+                        break;
+
+                    case "4":
+                        Console.Write(
+                            "Сбросить выбранный принтер? (y/n): ");
+
+                        if (Console.ReadLine()?.Trim()
+                            .ToLowerInvariant() == "y")
+                        {
+                            var updated = config with
+                            {
+                                PrinterName = ""
+                            };
+
+                            updated.Save();
+                            config = updated;
+
+                            Console.WriteLine(
+                                "Настройки сброшены.");
+                        }
+
+                        break;
+
+                    default:
+                        Console.WriteLine(
+                            "Неизвестное действие.");
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Ошибка: {ex.Message}");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("Нажмите Enter для продолжения.");
             Console.ReadLine();
         }
+    }
+
+    private static DeviceConfig SelectPrinter(
+        DeviceConfig config)
+    {
+        var printers = PrinterSettings.InstalledPrinters
+            .Cast<string>()
+            .ToArray();
+
+        if (printers.Length == 0)
+        {
+            Console.WriteLine("Принтеры не найдены.");
+            return config;
+        }
+
+        Console.WriteLine();
+
+        for (int i = 0; i < printers.Length; i++)
+        {
+            Console.WriteLine($"{i + 1}. {printers[i]}");
+        }
+
+        Console.WriteLine("0. Отмена");
+        Console.Write("Выберите принтер: ");
+
+        if (!int.TryParse(Console.ReadLine(), out int choice)
+            || choice < 1
+            || choice > printers.Length)
+        {
+            return config;
+        }
+
+        var updated = config with
+        {
+            PrinterName = printers[choice - 1]
+        };
+
+        updated.Save();
+
+        Console.WriteLine(
+            $"Принтер сохранён: {updated.PrinterName}");
+
+        return updated;
     }
 }
