@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/providers/theme';
 import { StorageEditor } from '@/components/storage-editor';
+import { LabelSectionControls } from '@/components/label-section-controls';
 import { useAuth } from '@/providers/auth';
 import { usePermissions } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
@@ -86,6 +87,9 @@ export default function LabelsScreen() {
   const [norms, setNorms] = useState<StorageNorm[]>([]);
   const [context, setContext] = useState<OrderContext | null>(null);
 
+  const [hiddenSections, setHiddenSections] =
+    useState<string[]>([]);
+
   const [section, setSection] = useState('');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<LabelDraft | null>(null);
@@ -116,6 +120,9 @@ export default function LabelsScreen() {
     setLoading(true);
     setError('');
     setRecipes([]);
+    setHiddenSections([]);
+    setSection('');
+    setQuery('');
     setNorms([]);
     setContext(null);
     setDraft(null);
@@ -130,8 +137,17 @@ export default function LabelsScreen() {
       fetchRecipes(controller.signal),
       fetchStorageNorms(supabase, controller.signal),
       ordersRpc<OrderContext>('bm_orders_context'),
-    ]).then(([all, storage, ctx]) => {
+      supabase
+        .from('label_hidden_sections')
+        .select('section_name')
+        .abortSignal(controller.signal),
+    ]).then(([all, storage, ctx, visibility]) => {
       if (!alive) return;
+      if (visibility.error) throw visibility.error;
+
+      setHiddenSections(
+        (visibility.data ?? []).map(row => row.section_name)
+      );
 
       setRecipes(
         visibleRecipes(all, !!staff?.isAdmin)
@@ -174,21 +190,30 @@ export default function LabelsScreen() {
     staff?.isAdmin,
   ]));
 
-  const sections = useMemo(
+  const allSections = useMemo(
     () => recipeSections(recipes),
     [recipes]
+  );
+
+  const sections = useMemo(
+    () => allSections.filter(
+      s => !hiddenSections.includes(s.name)
+    ),
+    [allSections, hiddenSections]
   );
 
   const shown = useMemo(
     () => recipes.filter(r =>
       recipeSection(r) === section &&
+      !hiddenSections.includes(recipeSection(r)) &&
       matchesRecipe(r, query)
     ),
-    [recipes, section, query]
+    [recipes, section, query, hiddenSections]
   );
 
   const recipe = recipes.find(
-    r => r.id === draft?.recipeId
+    r => r.id === draft?.recipeId &&
+      !hiddenSections.includes(recipeSection(r))
   );
 
   const variant = recipe?.variants.find(
@@ -411,6 +436,27 @@ export default function LabelsScreen() {
 
         {!loading && !error && <>
           <Text style={heading}>1. Раздел ТТК</Text>
+
+          <LabelSectionControls
+            sections={allSections}
+            hidden={hiddenSections}
+            onChanged={next => {
+              setHiddenSections(next);
+
+              if (next.includes(section)) {
+                setSection('');
+                setQuery('');
+                setDraft(null);
+                resetNorm();
+              }
+            }}
+          />
+
+          {!sections.length && (
+            <Text style={{ color: colors.muted }}>
+              Нет доступных разделов для маркировки.
+            </Text>
+          )}
 
           <View style={{
             flexDirection: 'row',
