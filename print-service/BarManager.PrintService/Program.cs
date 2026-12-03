@@ -116,7 +116,7 @@ internal static class Program
             Console.WriteLine("================================");
             Console.WriteLine(" KETCH UP");
             Console.WriteLine(" Bar Manager Print Service");
-            Console.WriteLine(" Version 0.4.0");
+            Console.WriteLine(" Version " + ServerConfig.Version);
             Console.WriteLine("================================");
             Console.WriteLine();
 
@@ -132,12 +132,15 @@ internal static class Program
                     ? "Установлен в Windows"
                     : "Не настроен или отсутствует"));
 
+            ConnectionMenu.ShowStatus();
             Console.WriteLine("Формат: 58 x 60 мм");
             Console.WriteLine();
             Console.WriteLine("1. Выбрать принтер");
             Console.WriteLine("2. Тестовая печать");
             Console.WriteLine("3. Печать этикетки из JSON");
             Console.WriteLine("4. Сбросить настройки принтера");
+            Console.WriteLine("5. Подключить ресторан");
+            Console.WriteLine("6. Проверить связь с сервером");
             Console.WriteLine("0. Выход");
             Console.WriteLine();
             Console.Write("Выберите действие: ");
@@ -227,6 +230,14 @@ internal static class Program
                                 "Настройки сброшены.");
                         }
 
+                        break;
+
+                    case "5":
+                        ConnectionMenu.Pair(config);
+                        break;
+
+                    case "6":
+                        ConnectionMenu.Check(config);
                         break;
 
                     default:
