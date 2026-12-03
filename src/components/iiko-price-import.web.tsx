@@ -111,7 +111,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
     setError('');
     setMessage('');
     try {
-      const result = await ordersRpc<{ updated: number; state: ImportState }>('bm_orders_iiko_prices_apply', {
+      const result = await ordersRpc<{ updated: number; checked: number; state: ImportState }>('bm_orders_iiko_prices_apply', {
         p_links: changes,
         p_prices: linksOnly ? [] : preview.updates,
       });
@@ -119,7 +119,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
       setEdits({});
       setConfirmed(false);
       setMessage(linksOnly ? 'Связи сохранены. Цены ждут подтверждения.'
-        : 'Обновлено цен в каталоге: ' + result.updated + '.');
+        : 'Сверено цен: ' + result.checked + '. Изменено цен: ' + result.updated + '.');
       if (!linksOnly) setCatalog(await ordersRpc<Catalog>('bm_orders_catalog'));
     } catch (issue) {
       setError(orderError(issue));
@@ -239,7 +239,7 @@ export function IikoPriceImport({ catalog, setCatalog, disabled }: IikoPriceImpo
               <button type="button" onClick={() => void apply(true)} disabled={locked || !changes.length}
                 style={control}>Сохранить привязки{changes.length ? ' (' + changes.length + ')' : ''}</button>
               <button type="button" onClick={() => void apply(false)} disabled={locked || !preview.updates.length}
-                style={{ ...control, borderColor: colors.primary }}>Обновить цены{preview.updates.length ? ' (' + preview.updates.length + ')' : ''}</button>
+                style={{ ...control, borderColor: colors.primary }}>Сверить и обновить цены{preview.updates.length ? ' (' + preview.updates.length + ')' : ''}</button>
             </div>
           </>}
         </div>

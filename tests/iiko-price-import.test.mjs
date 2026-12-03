@@ -18,11 +18,11 @@ function report(rows, bookType) {
   return readIikoPrices(XLSX.write(book, { type: 'array', bookType }));
 }
 
-function preview(prices, last = [], supplier = 'supplier') {
+function preview(prices, last = [], supplier = 'supplier', priceCheck) {
   const links = prices.map((line) => ({
     source_key: line.key, product_id: 'p', supplier_id: 'supplier',
   }));
-  return previewIikoPrices(prices, links, [{ id: 'p', supplier_id: supplier, unit_price: '150.00' }], last, aliases);
+  return previewIikoPrices(prices, links, [{ id: 'p', supplier_id: supplier, unit_price: '150.00', price_check: priceCheck }], last, aliases);
 }
 
 for (const type of ['biff8', 'xlsx']) {
@@ -41,6 +41,7 @@ for (const type of ['biff8', 'xlsx']) {
       {
         product_id: 'p', supplier_id: 'supplier', expected_price: '150.00', price: '178.60',
         date: '2026-12-02', source_keys: [parsed.prices[0].key],
+        invoices: ['DX-42 · Ресторан B'],
       },
     ]);
   });
@@ -73,4 +74,25 @@ test('excludes a receipt from an unrelated supplier even when a product link is 
   assert.equal(iikoEligibleSource(parsed.prices[0], 'supplier', aliases), false);
   assert.equal(preview(parsed.prices).unlinked, 1);
   assert.deepEqual(preview(parsed.prices).updates, []);
+});
+
+test('keeps invoice numbers only for the selected receipt date', () => {
+  const rows = [
+    receipt('2026-12-01', 145),
+    receipt('2026-12-02', 150, 'Ресторан B'),
+    receipt('2026-12-02', 150, 'Ресторан C'),
+  ];
+  rows[1][8] = 'DX-43';
+  rows[2][8] = '';
+  const { prices } = report(rows, 'biff8');
+  assert.deepEqual(preview(prices).updates[0].invoices, ['DX-43 · Ресторан B']);
+});
+
+test('accepts a matching receipt to restore a missing invoice but preserves a manual check', () => {
+  const { prices } = report([receipt('2026-12-02', 150)], 'biff8');
+  const last = [{ product_id: 'p', date: '2026-12-02', price: '150.00' }];
+  const imported = { source: 'iiko', receipt_date: '2026-12-02', invoices: [] };
+  assert.deepEqual(preview(prices, last, 'supplier', imported).updates[0].invoices, ['DX-42 · Ресторан A']);
+  assert.equal(preview(prices, last, 'supplier', { ...imported, source: 'manual' }).unchanged, 1);
+  assert.equal(preview(prices, last, 'supplier', { ...imported, invoices: ['DX-42'] }).unchanged, 1);
 });

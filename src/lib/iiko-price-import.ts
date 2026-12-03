@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import type { CatalogProduct } from './orders-api';
 
 const headers = [
   'номенклатура ресторана', 'поставщик', 'номенклатура поставщика',
@@ -90,7 +91,9 @@ export function readIikoPrices(buffer: ArrayBuffer) {
       const date = receiptDate(dateValue, date1904);
       const price = receiptPrice(priceValue);
       const label = [itemName, supplierName, skuName, clean(unit)].join(' · ');
-      const invoice = [clean(row[invoiceIndex]), clean(row[locationIndex])].filter(Boolean).join(' · ');
+      const invoiceNumber = clean(row[invoiceIndex]);
+      const location = clean(row[locationIndex]);
+      const invoice = invoiceNumber && (location ? invoiceNumber + ' · ' + location : invoiceNumber);
       const group = prices.get(key) ?? {
         key, label, supplierInn: inn, item: itemName, supplier: supplierName,
         article: skuName, unit: clean(unit), date: '', prices: [], invoices: [], invalid: false,
@@ -115,7 +118,7 @@ export function readIikoPrices(buffer: ArrayBuffer) {
 export type PriceImportLink = { source_key: string; product_id: string; supplier_id: string };
 export type PriceImportLast = { product_id: string; date: string; price: string };
 export type IikoSupplierAlias = { supplier_id: string; inn: string };
-type ProductPrice = { id: string; supplier_id: string | null; unit_price: string | null };
+type ProductPrice = Pick<CatalogProduct, 'id' | 'supplier_id' | 'unit_price' | 'price_check'>;
 
 export function iikoEligibleSource(
   line: ReceiptPrice,
@@ -163,14 +166,20 @@ export function previewIikoPrices(
       conflicts.push(id);
       continue;
     }
-    if (previous && date <= previous.date) {
+    const invoices = [...new Set(latest.flatMap((line) => line.invoices)
+      .map((invoice) => Array.from(invoice).slice(0, 160).join('')))].slice(0, 20);
+    const check = product.price_check;
+    const fillsMissingInvoice = previous?.date === date && invoices.length > 0 &&
+      product.unit_price !== null && Number(product.unit_price) === Number(price) &&
+      check?.source === 'iiko' && check.receipt_date === date && check.invoices.length === 0;
+    if (previous && date <= previous.date && !fillsMissingInvoice) {
       if (date === previous.date) unchanged++;
       else older++;
       continue;
     }
     updates.push({
       product_id: id, supplier_id: product.supplier_id, expected_price: product.unit_price, price, date,
-      source_keys: latest.map((line) => line.key),
+      source_keys: latest.map((line) => line.key), invoices,
     });
   }
   return { updates, conflicts, unlinked, older, unchanged };
