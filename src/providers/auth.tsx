@@ -67,7 +67,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const userId = session?.user.id ?? null;
   useEffect(() => {
     if (!userId) return;
-    const generation = cacheGeneration(userId);
+    let generation = cacheGeneration(userId);
     let alive = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -93,6 +93,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
         if (previous && previous.roleId !== staff.roleId) {
           invalidateCache(userId);
+          generation = cacheGeneration(userId);
           await clearRecipeCache(userId);
         }
 

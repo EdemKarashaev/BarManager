@@ -56,6 +56,10 @@ export function StaffEditor({
   const [opened, setOpened] = useState('');
   const lock = useRef(false);
 
+  const assigningAdministrator = role === '2';
+  const assignmentUnavailable =
+    loading || !!optionsError || !role ||
+    (assigningAdministrator ? blocked : !restaurant);
   const protectedAccount = Number(employee.role_id) === 2;
   const userId = String(employee.user_id ?? employee.id);
 
@@ -67,7 +71,7 @@ export function StaffEditor({
     async function load() {
       try {
         const { data, error } = await supabase
-          .rpc('bm_registration_options')
+          .rpc('bm_staff_assignment_options')
           .abortSignal(controller.signal);
 
         if (error) throw error;
@@ -112,7 +116,7 @@ export function StaffEditor({
     action: string,
     payload: Record<string, unknown> = {}
   ) {
-    if (lock.current || protectedAccount) return;
+    if (lock.current || protectedAccount || (action === 'assignment' && assignmentUnavailable)) return;
 
     lock.current = true;
     setBusy(true);
@@ -127,7 +131,7 @@ export function StaffEditor({
           {
             p_user_id: userId,
             p_role_id: Number(role),
-            p_location_id: restaurant,
+            p_location_id: assigningAdministrator ? null : restaurant,
           }
         );
 
@@ -174,6 +178,7 @@ export function StaffEditor({
 
       setMessage('Изменения сохранены');
       onSaved();
+      if (action === 'assignment' && assigningAdministrator) onClose();
 
     } catch (e: any) {
       setError(e?.message ?? 'Не удалось сохранить изменения');
@@ -276,6 +281,7 @@ export function StaffEditor({
             }}
             onPress={() => {
               change(String(o.id));
+              setConfirm('');
               setOpened('');
             }}
           >
@@ -451,7 +457,13 @@ export function StaffEditor({
                 employee.role_name || 'Выберите должность'
               )}
 
-              {picker(
+              {assigningAdministrator ? (
+                <Text style={{ color: blocked ? colors.error : colors.muted }}>
+                  {blocked
+                    ? 'Разблокируйте сотрудника перед назначением администратором.'
+                    : 'Доступ ко всем ресторанам'}
+                </Text>
+              ) : picker(
                 'restaurant', restaurants, restaurant,
                 setRestaurant,
                 employee.location_name || 'Выберите ресторан'
@@ -460,17 +472,20 @@ export function StaffEditor({
               {button(
                 'Сохранить назначение',
                 () => setConfirm('assignment'),
-                loading || !!optionsError || !role || !restaurant
+                assignmentUnavailable
               )}
 
               {confirm === 'assignment' && (
                 <View style={{ gap: 8 }}>
                   <Text style={{ color: colors.error }}>
-                    Изменятся права сотрудника и доступ к ресторану.
+                    {assigningAdministrator
+                      ? 'Сотрудник получит права администратора и доступ ко всем ресторанам.'
+                      : 'Изменятся права сотрудника и доступ к ресторану.'}
                   </Text>
                   {button(
                     'Подтвердить назначение',
-                    () => void save('assignment')
+                    () => void save('assignment'),
+                    assignmentUnavailable
                   )}
                   <Pressable onPress={() => setConfirm('')}>
                     <Text style={{
