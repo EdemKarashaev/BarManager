@@ -1,0 +1,45 @@
+name: Bar Manager Print Service
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/print-service
+    paths:
+      - 'print-service/**'
+      - '.github/workflows/print-service.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build Windows EXE
+        run: >
+          dotnet publish
+          print-service/BarManager.PrintService/BarManager.PrintService.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
+          --output print-service-output
+
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarManager-PrintService-Windows
+          path: print-service-output/
+          retention-days: 30
