@@ -37,6 +37,24 @@ jobs:
           -p:DebugType=None
           --output print-service-output
 
+      - name: Generate label preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preview-output
+          & ./print-service-output/BarManager.PrintService.exe --preview print-service/samples/label.json preview-output/label.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path preview-output/label.png)) {
+            throw "Label preview was not generated"
+          }
+
+      - name: Upload label preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarManager-Label-Preview
+          path: preview-output/label.png
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:

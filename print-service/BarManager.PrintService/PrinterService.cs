@@ -5,6 +5,67 @@ namespace BarManager.PrintService;
 
 internal static class PrinterService
 {
+
+    public static void PrintLabel(
+        string printerName,
+        LabelData data,
+        int copies)
+    {
+        if (copies < 1 || copies > 100)
+            throw new ArgumentOutOfRangeException(nameof(copies));
+
+        using var document = new PrintDocument();
+
+        document.DocumentName = "Bar Manager - " + data.Name;
+        document.PrinterSettings.PrinterName = printerName;
+
+        if (!document.PrinterSettings.IsValid)
+            throw new InvalidOperationException(
+                "Выбранный принтер недоступен.");
+
+        document.PrintController = new StandardPrintController();
+
+        document.DefaultPageSettings.PaperSize =
+            new PaperSize("58 x 60 mm", 228, 236);
+
+        document.DefaultPageSettings.Margins =
+            new Margins(0, 0, 0, 0);
+
+        document.DefaultPageSettings.Landscape = false;
+        document.PrinterSettings.Copies = 1;
+
+
+        using (var bitmap = new Bitmap(464, 480))
+        {
+            bitmap.SetResolution(203, 203);
+
+            using var graphics = Graphics.FromImage(bitmap);
+            LabelRenderer.Draw(graphics, data);
+        }
+
+        int printed = 0;
+
+        document.PrintPage += (_, e) =>
+        {
+            var g = e.Graphics
+                ?? throw new InvalidOperationException(
+                    "Ошибка формирования страницы.");
+
+            g.PageUnit = GraphicsUnit.Millimeter;
+
+            g.TranslateTransform(
+                -e.PageSettings.HardMarginX * 0.254f,
+                -e.PageSettings.HardMarginY * 0.254f);
+
+            LabelRenderer.Draw(g, data);
+
+            printed++;
+            e.HasMorePages = printed < copies;
+        };
+
+        document.Print();
+    }
+
     public static void PrintTest(string printerName)
     {
         using var document = new PrintDocument();

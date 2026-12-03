@@ -1,0 +1,12 @@
+{
+  "name": "Тестовый продукт",
+  "composition": "Тестовый состав",
+  "yieldText": "90 мл",
+  "temperature": "ТЕСТ",
+  "conditions": "ТЕСТ",
+  "shelfLife": "ТЕСТ",
+  "manufacturedAt": "ТЕСТ",
+  "expiresAt": "ТЕСТ",
+  "restaurant": "Фьюче",
+  "employee": "Тестовый сотрудник"
+}

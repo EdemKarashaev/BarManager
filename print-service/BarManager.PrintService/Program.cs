@@ -6,15 +6,56 @@ namespace BarManager.PrintService;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
+        if (args.Length > 0)
+        {
+            try
+            {
+                if (args[0] == "--preview" && args.Length == 3)
+                {
+                    var data = LabelFile.Read(args[1]);
+                    LabelPreviewExporter.Save(data, args[2]);
+                    Console.WriteLine("PNG создан: " + args[2]);
+                    return;
+                }
+
+                if (args[0] == "--print" && args.Length == 4)
+                {
+                    var data = LabelFile.Read(args[1]);
+
+                    if (!int.TryParse(args[3], out int copies)
+                        || copies < 1 || copies > 100)
+                        throw new ArgumentException(
+                            "Количество: от 1 до 100.");
+
+                    PrinterService.PrintLabel(
+                        args[2], data, copies);
+
+                    Console.WriteLine(
+                        "Задание передано Windows.");
+                    return;
+                }
+
+                throw new ArgumentException(
+                    "Неизвестная команда.");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                Environment.ExitCode = 1;
+                return;
+            }
+        }
+
+
         Console.WriteLine("================================");
         Console.WriteLine(" KETCH UP");
         Console.WriteLine(" Bar Manager Print Service");
-        Console.WriteLine(" Version 0.2.0");
+        Console.WriteLine(" Version 0.3.0");
         Console.WriteLine("================================");
 
         try
