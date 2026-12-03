@@ -1,3 +1,4 @@
+import { PrintSettings } from '@/components/print-settings';
 import { ProfileSettings } from '@/components/profile-settings';
 import { UpdateSettings } from '@/components/update-settings';
 import { ThemeSelector } from '@/components/theme-selector';
@@ -43,6 +44,7 @@ export default function SettingsScreen() {
         <ThemeSelector />
         <ChangePassword />
         <UpdateSettings />
+        <PrintSettings />
 
         <View style={{ flex: 1, minHeight: 20 }} />
 

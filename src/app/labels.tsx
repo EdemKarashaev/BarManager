@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useLabelPrint } from '@/hooks/use-label-print';
+import { PrintDeviceStatus } from '@/components/print-device-status';
+import { fetchPrintContext, printStatusText, type PrintContext } from '@/lib/print-api';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   Text,
@@ -107,6 +109,69 @@ export default function LabelsScreen() {
   const [locationId, setLocationId] = useState('');
   const [copies, setCopies] = useState(1);
   const [madeAt, setMadeAt] = useState(new Date());
+
+  const print = useLabelPrint(
+    allowed ? session?.user.id ?? null : null
+  );
+
+  const [printContext, setPrintContext] =
+    useState<PrintContext | null>(null);
+
+  const [printerLoading, setPrinterLoading] = useState(false);
+  const [printerError, setPrinterError] = useState('');
+
+  const refreshPrinter = useCallback(async () => {
+    setPrinterLoading(true);
+    setPrinterError('');
+
+    try {
+      setPrintContext(await fetchPrintContext());
+    } catch (e) {
+      setPrintContext(null);
+      setPrinterError(
+        e instanceof Error ? e.message : 'Нет связи с сервером.'
+      );
+    } finally {
+      setPrinterLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    if (!allowed) return;
+
+    void refreshPrinter();
+
+    const timer = setInterval(() => {
+      void refreshPrinter();
+    }, 15000);
+
+    return () => clearInterval(timer);
+  }, [allowed, refreshPrinter]));
+
+  const refreshJob = print.refresh;
+
+  useFocusEffect(useCallback(() => {
+    if (!allowed || !print.job) return;
+
+    if (!['queued', 'processing'].includes(print.job.status)) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void refreshJob();
+    }, 2000);
+
+    return () => clearInterval(timer);
+  }, [allowed, print.job?.status, refreshJob]));
+
+  const printer = printContext?.locations.find(
+    l => l.id === locationId
+  );
+
+  const printerReady =
+    !!printer?.device_id &&
+    !!printer.online &&
+    !printerError;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -434,7 +499,75 @@ export default function LabelsScreen() {
           </Text>
         )}
 
+        {print.restoring && allowed && (
+          <Text style={{ color: colors.muted }}>
+            Восстановление заданий печати…
+          </Text>
+        )}
+
+        {!print.pending && !!print.error && (
+          <Text style={{ color: colors.error }}>
+            {print.error}
+          </Text>
+        )}
+
+        {print.pending && (
+          <View style={panel}>
+            <Text style={heading}>Задание печати</Text>
+
+            <Text style={{ color: colors.text }}>
+              {print.job
+                ? printStatusText(print.job.status)
+                : 'Отправка не подтверждена. Проверьте исходное задание.'}
+            </Text>
+
+            {!!print.error && (
+              <Text style={{ color: colors.error }}>
+                {print.error}
+              </Text>
+            )}
+
+            {!!print.job?.error_message && (
+              <Text style={{ color: colors.error }}>
+                {print.job.error_message}
+              </Text>
+            )}
+
+            {print.job?.status === 'submitted' && (
+              <Text style={{ color: colors.muted }}>
+                Задание принято Windows.
+                Проверьте выход этикеток.
+              </Text>
+            )}
+
+            {print.job?.status === 'uncertain' && (
+              <Text style={{ color: colors.error }}>
+                Проверьте принтер перед повторной печатью.
+              </Text>
+            )}
+
+            {chip(
+              print.busy ? 'Проверка…' : (print.job ? 'Проверить задание' : 'Повторить исходную отправку'),
+              false,
+              () => void print.refresh()
+            )}
+
+            {print.job &&
+              !['queued', 'processing'].includes(print.job.status) &&
+              chip('Завершить задание', false, () => {
+                void print.reset();
+              })}
+          </View>
+        )}
+
         {!loading && !error && <>
+          <PrintDeviceStatus
+            location={printer}
+            loading={printerLoading}
+            error={printerError}
+            onRefresh={() => void refreshPrinter()}
+          />
+
           <Text style={heading}>1. Раздел ТТК</Text>
 
           <LabelSectionControls
@@ -804,24 +937,45 @@ export default function LabelsScreen() {
             )}
 
             <Pressable
-              disabled={!!validation}
-              onPress={() => Alert.alert(
-                'Маркировка',
-                'Этикетка подготовлена. Принтер пока не подключён.'
-              )}
+              disabled={
+                !!validation ||
+                !printerReady ||
+                print.busy ||
+                print.pending
+              }
+              onPress={() => {
+                if (validation || !printerReady) return;
+
+                void print.submit(locationId, {
+                  name,
+                  composition,
+                  yieldText,
+                  temperature: norm?.temperature || '',
+                  conditions: norm?.storage_conditions || '',
+                  shelfLife: life ? formatShelfLife(life) : '',
+                  manufacturedAt: formatLabelDate(madeAt),
+                  expiresAt: expiry ? formatLabelDate(expiry) : '',
+                  restaurant: location?.name || '',
+                  employee,
+                }, copies);
+              }}
               style={{
                 backgroundColor: colors.primary,
                 borderRadius: 12,
                 padding: 16,
                 alignItems: 'center',
-                opacity: validation ? 0.4 : 1,
+                opacity:
+                  validation || !printerReady ||
+                  print.busy || print.pending ? 0.4 : 1,
               }}
             >
               <Text style={{
                 color: colors.onPrimary,
                 fontWeight: '800',
               }}>
-                Распечатать · {copies} шт.
+                {print.busy
+                  ? 'Обработка…'
+                  : `Распечатать · ${copies} шт.`}
               </Text>
             </Pressable>
 
@@ -830,7 +984,9 @@ export default function LabelsScreen() {
               textAlign: 'center',
               fontSize: 12,
             }}>
-              Подключение принтера будет добавлено позже.
+              {printerReady
+                ? 'Печать на компьютере выбранного ресторана.'
+                : 'Компьютер ресторана не подключён или не в сети.'}
             </Text>
           </>}
         </>}

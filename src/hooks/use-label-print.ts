@@ -1,0 +1,346 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import * as Crypto from 'expo-crypto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import {
+  enqueuePrint,
+  fetchPrintJob,
+  type PrintJob,
+  type PrintLabelData,
+} from '@/lib/print-api';
+
+type PrintRequest = {
+  id: string;
+  locationId: string;
+  label: PrintLabelData;
+  copies: number;
+};
+
+type SavedPrint = {
+  version: 1;
+  userId: string;
+  request: PrintRequest;
+  job: PrintJob | null;
+};
+
+const activeOperations = new Set<string>();
+
+function storageKey(userId: string) {
+  return `barmanager:print:pending:v1:${userId}`;
+}
+
+function terminal(job: PrintJob | null) {
+  return !!job && [
+    'submitted',
+    'failed',
+    'expired',
+    'uncertain',
+    'cancelled',
+  ].includes(job.status);
+}
+
+export function useLabelPrint(userId: string | null) {
+  const saved = useRef<SavedPrint | null>(null);
+  const generation = useRef(0);
+  const currentUser = useRef(userId);
+
+  currentUser.current = userId;
+
+  const [owner, setOwner] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(true);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState<PrintJob | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    const revision = ++generation.current;
+    let alive = true;
+
+    saved.current = null;
+
+    setOwner(null);
+    setRestoring(true);
+    setStorageFailed(false);
+    setBusy(false);
+    setJob(null);
+    setError('');
+    setPending(false);
+
+    if (!userId) {
+      setRestoring(false);
+      return;
+    }
+
+    async function restore() {
+      const id = userId!;
+
+      try {
+        while (activeOperations.has(id)) {
+          await new Promise(resolve =>
+            setTimeout(resolve, 100)
+          );
+
+          if (!alive) return;
+        }
+
+        const raw = await AsyncStorage.getItem(
+          storageKey(id)
+        );
+
+        if (!alive || generation.current !== revision) {
+          return;
+        }
+
+        if (raw) {
+          const value = JSON.parse(raw) as SavedPrint;
+
+          if (
+            value.version !== 1 ||
+            value.userId !== id ||
+            !value.request?.id ||
+            !value.request?.locationId ||
+            !value.request?.label ||
+            !Number.isInteger(value.request?.copies) ||
+            value.request.copies < 1 ||
+            value.request.copies > 99
+          ) {
+            throw new Error(
+              'Не удалось прочитать сохранённое задание.'
+            );
+          }
+
+          saved.current = value;
+
+          setJob(value.job);
+          setPending(true);
+        }
+      } catch {
+        if (alive) {
+          setStorageFailed(true);
+          setError(
+            'Не удалось восстановить задание. ' +
+            'Перезапустите приложение перед печатью.'
+          );
+        }
+      } finally {
+        if (alive) {
+          setOwner(id);
+          setRestoring(false);
+        }
+      }
+    }
+
+    void restore();
+
+    return () => {
+      alive = false;
+      generation.current++;
+    };
+  }, [userId]);
+
+  const ready =
+    !!userId &&
+    owner === userId &&
+    !restoring &&
+    !storageFailed;
+
+  const submit = useCallback(async (
+    locationId: string,
+    label: PrintLabelData,
+    copies: number,
+  ) => {
+    if (
+      !userId ||
+      !ready ||
+      currentUser.current !== userId ||
+      saved.current ||
+      activeOperations.has(userId)
+    ) return;
+
+    const revision = generation.current;
+
+    const valid = () =>
+      currentUser.current === userId &&
+      generation.current === revision;
+
+    activeOperations.add(userId);
+    setBusy(true);
+    setError('');
+
+    try {
+      const record: SavedPrint = {
+        version: 1,
+        userId,
+        request: {
+          id: Crypto.randomUUID(),
+          locationId,
+          label: { ...label },
+          copies,
+        },
+        job: null,
+      };
+
+      await AsyncStorage.setItem(
+        storageKey(userId),
+        JSON.stringify(record),
+      );
+
+      if (!valid()) return;
+
+      saved.current = record;
+      setPending(true);
+
+      const result = await enqueuePrint(
+        record.request.id,
+        record.request.locationId,
+        record.request.label,
+        record.request.copies,
+      );
+
+      record.job = result;
+
+      await AsyncStorage.setItem(
+        storageKey(userId),
+        JSON.stringify(record),
+      );
+
+      if (valid()) setJob(result);
+    } catch (e) {
+      if (valid()) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Не удалось подтвердить отправку.'
+        );
+      }
+    } finally {
+      activeOperations.delete(userId);
+
+      if (valid()) setBusy(false);
+    }
+  }, [userId, ready]);
+
+  const refresh = useCallback(async () => {
+    if (
+      !userId ||
+      !ready ||
+      currentUser.current !== userId ||
+      !saved.current ||
+      activeOperations.has(userId)
+    ) return;
+
+    const revision = generation.current;
+    const record = saved.current;
+
+    const valid = () =>
+      currentUser.current === userId &&
+      generation.current === revision;
+
+    activeOperations.add(userId);
+    setBusy(true);
+    setError('');
+
+    try {
+      const result = record.job
+        ? await fetchPrintJob(record.job.job_id)
+        : await enqueuePrint(
+            record.request.id,
+            record.request.locationId,
+            record.request.label,
+            record.request.copies,
+          );
+
+      record.job = result;
+
+      await AsyncStorage.setItem(
+        storageKey(userId),
+        JSON.stringify(record),
+      );
+
+      if (valid()) setJob(result);
+    } catch (e) {
+      if (valid()) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Не удалось проверить задание.'
+        );
+      }
+    } finally {
+      activeOperations.delete(userId);
+
+      if (valid()) setBusy(false);
+    }
+  }, [userId, ready]);
+
+  const reset = useCallback(async () => {
+    if (
+      !userId ||
+      !ready ||
+      currentUser.current !== userId ||
+      activeOperations.has(userId) ||
+      !terminal(saved.current?.job ?? null)
+    ) return false;
+
+    const revision = generation.current;
+
+    activeOperations.add(userId);
+    setBusy(true);
+
+    try {
+      await AsyncStorage.removeItem(storageKey(userId));
+
+      if (
+        currentUser.current === userId &&
+        generation.current === revision
+      ) {
+        saved.current = null;
+        setJob(null);
+        setError('');
+        setPending(false);
+      }
+
+      return true;
+    } catch {
+      if (
+        currentUser.current === userId &&
+        generation.current === revision
+      ) {
+        setError(
+          'Не удалось завершить сохранённое задание.'
+        );
+      }
+
+      return false;
+    } finally {
+      activeOperations.delete(userId);
+
+      if (
+        currentUser.current === userId &&
+        generation.current === revision
+      ) {
+        setBusy(false);
+      }
+    }
+  }, [userId, ready]);
+
+  return {
+    ready,
+    restoring: restoring || owner !== userId,
+    busy: busy || !ready,
+    job: owner === userId ? job : null,
+    error: owner === userId ? error : '',
+    pending: owner === userId && pending,
+    submit,
+    refresh,
+    reset,
+  };
+}
