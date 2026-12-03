@@ -15,6 +15,7 @@ export type IikoPriceImportProps = {
   catalog: Catalog;
   setCatalog: (catalog: Catalog) => void;
   disabled: boolean;
+  onCompare: () => void;
   children: (review?: IikoPriceReview) => ReactNode;
 };
 
