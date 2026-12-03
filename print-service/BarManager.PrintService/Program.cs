@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--background")
+        {
+            BackgroundWorker.Run();
+            return;
+        }
+
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
@@ -148,6 +154,10 @@ internal static class Program
             Console.WriteLine("5. Подключить ресторан");
             Console.WriteLine("6. Проверить связь с сервером");
             Console.WriteLine("7. Запустить автоматическую печать");
+            Console.WriteLine("8. Настроить автозапуск");
+            Console.WriteLine("9. Запустить фоновую печать");
+            Console.WriteLine("10. Остановить фоновую печать");
+            Console.WriteLine("11. Отключить автозапуск");
             Console.WriteLine("0. Выход");
             Console.WriteLine();
             Console.Write("Выберите действие: ");
@@ -249,6 +259,35 @@ internal static class Program
 
                     case "7":
                         PrintWorker.Run(config);
+                        break;
+
+                    case "8":
+                        StartupManager.Install();
+                        break;
+
+                    case "9":
+                        StartupManager.Start();
+                        break;
+
+                    case "10":
+                        Console.WriteLine(
+                            "Активная печать может быть прервана.");
+                        Console.Write("Остановить? (y/n): ");
+
+                        if (Console.ReadLine()?.Trim()
+                            .ToLowerInvariant() == "y")
+                            StartupManager.Stop();
+
+                        break;
+
+                    case "11":
+                        Console.Write(
+                            "Отключить автозапуск и остановить печать? (y/n): ");
+
+                        if (Console.ReadLine()?.Trim()
+                            .ToLowerInvariant() == "y")
+                            StartupManager.Remove();
+
                         break;
 
                     default:
