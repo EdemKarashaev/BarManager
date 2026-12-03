@@ -145,6 +145,12 @@ internal static class Program
                     : "Не настроен или отсутствует"));
 
             ConnectionMenu.ShowStatus();
+
+            Console.WriteLine(
+                "Автоматическая печать: " +
+                (WorkerControl.IsRunning()
+                    ? "Запущена"
+                    : "Остановлена"));
             Console.WriteLine("Формат: 58 x 60 мм");
             Console.WriteLine();
             Console.WriteLine("1. Выбрать принтер");
@@ -158,6 +164,8 @@ internal static class Program
             Console.WriteLine("9. Запустить фоновую печать");
             Console.WriteLine("10. Остановить фоновую печать");
             Console.WriteLine("11. Отключить автозапуск");
+            Console.WriteLine("12. Сбросить регистрацию");
+            Console.WriteLine("13. Диагностика и журнал");
             Console.WriteLine("0. Выход");
             Console.WriteLine();
             Console.Write("Выберите действие: ");
@@ -172,6 +180,7 @@ internal static class Program
                 switch (action)
                 {
                     case "1":
+                        WorkerControl.EnsureStopped();
                         config = SelectPrinter(config);
                         break;
 
@@ -229,6 +238,7 @@ internal static class Program
                         break;
 
                     case "4":
+                        WorkerControl.EnsureStopped();
                         Console.Write(
                             "Сбросить выбранный принтер? (y/n): ");
 
@@ -250,6 +260,7 @@ internal static class Program
                         break;
 
                     case "5":
+                        WorkerControl.EnsureStopped();
                         ConnectionMenu.Pair(config);
                         break;
 
@@ -258,10 +269,12 @@ internal static class Program
                         break;
 
                     case "7":
+                        WorkerControl.EnsureStopped();
                         PrintWorker.Run(config);
                         break;
 
                     case "8":
+                        WorkerControl.EnsureStopped();
                         StartupManager.Install();
                         break;
 
@@ -271,7 +284,7 @@ internal static class Program
 
                     case "10":
                         Console.WriteLine(
-                            "Активная печать может быть прервана.");
+                            "Текущее задание будет завершено.");
                         Console.Write("Остановить? (y/n): ");
 
                         if (Console.ReadLine()?.Trim()
@@ -288,6 +301,14 @@ internal static class Program
                             .ToLowerInvariant() == "y")
                             StartupManager.Remove();
 
+                        break;
+
+                    case "12":
+                        RegistrationRecovery.Reset();
+                        break;
+
+                    case "13":
+                        DiagnosticsMenu.Show();
                         break;
 
                     default:

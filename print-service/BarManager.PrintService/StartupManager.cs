@@ -116,16 +116,13 @@ internal static class StartupManager
 
     public static void Stop()
     {
-        Execute($$"""
-            $ErrorActionPreference = 'Stop'
-            Stop-ScheduledTask -TaskName {{Quote(TaskName)}}
-            """);
-
-        Console.WriteLine("Остановка фоновой печати запрошена.");
+        WorkerControl.RequestStop();
     }
 
     public static void Remove()
     {
+        WorkerControl.EnsureStopped();
+
         Execute($$"""
             $ErrorActionPreference = 'Stop'
             $name = {{Quote(TaskName)}}
@@ -136,7 +133,7 @@ internal static class StartupManager
 
             if ($task) {
                 if ($task.State -eq 'Running') {
-                    Stop-ScheduledTask -TaskName $name
+                    throw 'Сначала остановите фоновую печать.'
                 }
 
                 Unregister-ScheduledTask `

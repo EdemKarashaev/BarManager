@@ -22,6 +22,8 @@ internal static class PrintWorker
             FileAccess.ReadWrite,
             FileShare.None);
 
+        using var stopEvent = WorkerControl.CreateStopEvent();
+
         using var cancellation = new CancellationTokenSource();
 
         ConsoleCancelEventHandler handler = (_, e) =>
@@ -37,6 +39,7 @@ internal static class PrintWorker
             RunAsync(
                 config,
                 credentials,
+                stopEvent,
                 cancellation.Token
             ).GetAwaiter().GetResult();
         }
@@ -54,6 +57,7 @@ internal static class PrintWorker
     private static async Task RunAsync(
         DeviceConfig config,
         DeviceCredentials credentials,
+        EventWaitHandle stopEvent,
         CancellationToken cancellationToken)
     {
         var client = new SupabaseClient(
@@ -78,7 +82,8 @@ internal static class PrintWorker
         Console.WriteLine("Ctrl+C — остановить приём.");
         Console.WriteLine();
 
-        while (!cancellationToken.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested
+            && !stopEvent.WaitOne(0))
         {
             try
             {
@@ -115,6 +120,9 @@ internal static class PrintWorker
 
                 cancellationToken.ThrowIfCancellationRequested();
 
+                if (stopEvent.WaitOne(0))
+                    break;
+
                 var job = await queue.ClaimAsync(
                     cancellationToken);
 
@@ -134,6 +142,9 @@ internal static class PrintWorker
 
                 retrySeconds = 3;
 
+                if (stopEvent.WaitOne(0))
+                    break;
+
                 await Task.Delay(
                     TimeSpan.FromSeconds(3),
                     cancellationToken);
@@ -146,6 +157,9 @@ internal static class PrintWorker
             catch (Exception ex)
             {
                 connected = false;
+
+                if (stopEvent.WaitOne(0))
+                    break;
 
                 Log("Обработка приостановлена: " + ex.Message);
                 Log($"Следующая проверка через {retrySeconds} сек.");
