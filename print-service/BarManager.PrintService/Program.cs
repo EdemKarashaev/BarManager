@@ -72,6 +72,12 @@ internal static class Program
             return;
         }
 
+        if (args[0] == "--worker" && args.Length == 1)
+        {
+            PrintWorker.Run(DeviceConfig.Load());
+            return;
+        }
+
         throw new ArgumentException("Неизвестная команда.");
     }
 
@@ -141,6 +147,7 @@ internal static class Program
             Console.WriteLine("4. Сбросить настройки принтера");
             Console.WriteLine("5. Подключить ресторан");
             Console.WriteLine("6. Проверить связь с сервером");
+            Console.WriteLine("7. Запустить автоматическую печать");
             Console.WriteLine("0. Выход");
             Console.WriteLine();
             Console.Write("Выберите действие: ");
@@ -238,6 +245,10 @@ internal static class Program
 
                     case "6":
                         ConnectionMenu.Check(config);
+                        break;
+
+                    case "7":
+                        PrintWorker.Run(config);
                         break;
 
                     default:
