@@ -45,7 +45,12 @@ jobs:
           node --check "${entries[0]}"
           ls -1 dist/_expo/static/js/web
           cat dist/version.json
-          git switch --orphan codex/staged-layero-find-compare
-          git add -f dist/index.html dist/sw.js dist/version.json dist/_expo/static/js/web/*.js
-          git commit -m "Stage checked static web build for Layero"
-          git push origin HEAD:refs/heads/codex/staged-layero-find-compare
+          stage="$RUNNER_TEMP/layero-stage"
+          git worktree add --detach "$stage" HEAD
+          git -C "$stage" switch --orphan codex/staged-layero-find-compare
+          mkdir -p "$stage/dist/_expo/static/js/web"
+          cp dist/index.html dist/sw.js dist/version.json "$stage/dist/"
+          cp dist/_expo/static/js/web/*.js "$stage/dist/_expo/static/js/web/"
+          git -C "$stage" add dist
+          git -C "$stage" commit -m "Stage checked static web build for Layero"
+          git -C "$stage" push origin HEAD:refs/heads/codex/staged-layero-find-compare
