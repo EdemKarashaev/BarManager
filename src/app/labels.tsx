@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/providers/theme';
 import { StorageEditor } from '@/components/storage-editor';
+import { LabelNormControls } from '@/components/label-norm-controls';
 import { LabelSectionControls } from '@/components/label-section-controls';
 import { useAuth } from '@/providers/auth';
 import { usePermissions } from '@/lib/permissions';
@@ -87,6 +88,12 @@ export default function LabelsScreen() {
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [norms, setNorms] = useState<StorageNorm[]>([]);
+  const [hiddenNorms, setHiddenNorms] = useState<number[]>([]);
+
+  const visibleNorms = useMemo(
+    () => norms.filter(n => !hiddenNorms.includes(n.id)),
+    [norms, hiddenNorms]
+  );
   const [context, setContext] = useState<OrderContext | null>(null);
 
   const [hiddenSections, setHiddenSections] =
@@ -189,6 +196,7 @@ export default function LabelsScreen() {
     setSection('');
     setQuery('');
     setNorms([]);
+    setHiddenNorms([]);
     setContext(null);
     setDraft(null);
     setNormId(null);
@@ -206,9 +214,18 @@ export default function LabelsScreen() {
         .from('label_hidden_sections')
         .select('section_name')
         .abortSignal(controller.signal),
-    ]).then(([all, storage, ctx, visibility]) => {
+      supabase
+        .from('label_hidden_storage_norms')
+        .select('norm_id')
+        .abortSignal(controller.signal),
+    ]).then(([all, storage, ctx, visibility, normVisibility]) => {
       if (!alive) return;
       if (visibility.error) throw visibility.error;
+      if (normVisibility.error) throw normVisibility.error;
+
+      setHiddenNorms(
+        (normVisibility.data ?? []).map(row => row.norm_id)
+      );
 
       setHiddenSections(
         (visibility.data ?? []).map(row => row.section_name)
@@ -294,7 +311,7 @@ export default function LabelsScreen() {
     ? labelProductName(recipe, variant, draft)
     : '';
 
-  const norm = norms.find(n => n.id === normId);
+  const norm = visibleNorms.find(n => n.id === normId);
   const approvedLife = parseShelfLife(
     norm?.shelf_life ?? null
   );
@@ -760,6 +777,27 @@ export default function LabelsScreen() {
             <View style={panel}>
               <Text style={heading}>4. Нормы хранения</Text>
 
+              <LabelNormControls
+                norms={norms}
+                hidden={hiddenNorms}
+                onChanged={next => {
+                  setHiddenNorms(next);
+                  if (normId !== null && next.includes(normId)) {
+                    resetNorm();
+                  }
+                }}
+              />
+
+              <Text style={{ color: colors.muted }}>
+                Доступно норм: {visibleNorms.length}
+              </Text>
+
+              {!visibleNorms.length && (
+                <Text style={{ color: colors.muted }}>
+                  Нет доступных норм для маркировки.
+                </Text>
+              )}
+
               {canAddNorm && chip(
                 '+ Добавить норму хранения',
                 false,
@@ -781,7 +819,7 @@ export default function LabelsScreen() {
                   style={inputStyle}
                 />
 
-                {norms.filter(n =>
+                {visibleNorms.filter(n =>
                   (n.product_name || '')
                     .toLowerCase()
                     .includes(normQuery.toLowerCase())
