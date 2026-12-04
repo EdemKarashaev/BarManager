@@ -21,6 +21,7 @@ import {
 } from "@/lib/orders-api";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import {
   Choice,
   emptyFilters,
@@ -273,6 +274,8 @@ export function OrdersAdmin({
   const [message, setMessage] = useState("");
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [productToDelete, setProductToDelete] = useState<Catalog["products"][number] | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   const [selectedCycle, setSelectedCycle] =
     useState<OrderCycle | null>(null);
@@ -402,7 +405,7 @@ export function OrdersAdmin({
     const existingProductIds = new Set([...rows.values()].map((r) => r.productId));
     const suppliersById = new Map(catalog.suppliers.map((supplier) => [supplier.id, supplier]));
     for (const p of catalog.products) {
-      if (existingProductIds.has(p.id)) continue;
+      if (!p.is_active || existingProductIds.has(p.id)) continue;
       const sp = suppliersById.get(p.supplier_id ?? "");
       const key = JSON.stringify(["catalog", p.id]);
       rows.set(key, {
@@ -636,6 +639,29 @@ export function OrdersAdmin({
     } catch (e) {
       setError("Не удалось сохранить название: " + orderError(e));
       return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteProduct() {
+    if (!context.isAdmin || busy || !productToDelete) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setDeleteError("");
+    try {
+      await ordersRpc("bm_orders_product_archive", { p_id: productToDelete.id });
+      setCatalog({
+        ...catalog,
+        products: catalog.products.map((product) =>
+          product.id === productToDelete.id ? { ...product, is_active: false } : product,
+        ),
+      });
+      setProductToDelete(null);
+      setMessage("Позиция удалена из каталога.");
+    } catch (issue) {
+      setDeleteError(orderError(issue));
     } finally {
       setBusy(false);
     }
@@ -1106,6 +1132,38 @@ export function OrdersAdmin({
       ) : (
         <>
           <Text style={os.heading}>Настройка каталога</Text>
+          <Modal
+            visible={productToDelete !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => { if (!busy) setProductToDelete(null); }}
+          >
+            <View style={{
+              flex: 1, justifyContent: "center", alignItems: "center",
+              padding: 20, backgroundColor: "rgba(0,0,0,0.65)",
+            }}>
+              <View accessibilityViewIsModal style={[os.card, { width: "100%", maxWidth: 400 }]}>
+                <Text accessibilityRole="header" style={os.heading}>Удалить позицию?</Text>
+                <Text style={os.text}>«{productToDelete?.name}» исчезнет из каталога. История заказов сохранится.</Text>
+                {!!deleteError && <Text accessibilityRole="alert" style={os.error}>{deleteError}</Text>}
+                <View style={[os.row, { justifyContent: "flex-end" }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => setProductToDelete(null)}
+                    style={{ padding: 13 }}
+                  >
+                    <Text style={os.text}>Отмена</Text>
+                  </Pressable>
+                  <OButton
+                    title={busy ? "Удаляем…" : "Удалить"}
+                    disabled={busy}
+                    onPress={() => void deleteProduct()}
+                  />
+                </View>
+              </View>
+            </View>
+          </Modal>
           <Text style={os.muted}>
             Пустая сумма означает «не задана» и блокирует отправку выбранных
             товаров. Для поставщика без минимума укажите 0.
@@ -1115,7 +1173,12 @@ export function OrdersAdmin({
               setCatalog={setCatalog}
               disabled={busy || loading}
             />
-          <IikoPriceImport catalog={catalog} setCatalog={setCatalog} disabled={busy || loading} />
+          <IikoPriceImport
+            catalog={catalog}
+            setCatalog={setCatalog}
+            disabled={busy || loading}
+            onFileLoaded={() => { setEditKind("product"); setQuery(""); }}
+            renderCatalog={(source) => (<>
             <Choice
             value={editKind}
             options={[
@@ -1140,6 +1203,7 @@ export function OrdersAdmin({
           <ScrollView horizontal keyboardShouldPersistTaps="handled">
             <View>
               <View style={{ flexDirection: "row" }}>
+                {editKind === "product" && <View style={{ width: 36 }} />}
                 <Text style={[os.cell, os.nameCell]}>
                   {editKind === "supplier" ? "Поставщик" : "Товар"}
                 </Text>
@@ -1147,6 +1211,8 @@ export function OrdersAdmin({
                   {editKind === "supplier" ? "Минимум, ₽" : "Цена, ₽"}
                 </Text>
                 {editKind === "product" && <Text style={[os.cell, { width: 230 }]}>Поставщик</Text>}
+                {editKind === "product" && source &&
+                  <Text style={[os.cell, { width: 300 }]}>Источник цены</Text>}
                 {editKind === "supplier" && (
                   <Text style={[os.cell, {
                     width: 170,
@@ -1215,10 +1281,31 @@ export function OrdersAdmin({
                       </View>
                     ))
                 : catalog.products
-                    .filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+                    .filter((p) => p.is_active && p.name.toLowerCase().includes(query.trim().toLowerCase()))
                     .sort((a, b) => a.name.localeCompare(b.name, "ru"))
                     .map((p) => (
                       <View key={p.id} style={{ flexDirection: "row", alignItems: "center" }}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Удалить позицию: ${p.name}`}
+                          disabled={busy || loading}
+                          onPress={() => { setDeleteError(""); setProductToDelete(p); }}
+                          style={({ pressed }) => ({
+                            width: 36, minHeight: 40, alignItems: "center", justifyContent: "center",
+                            opacity: pressed ? 1 : busy || loading ? 0.3 : 0.65,
+                          })}
+                        >
+                          <Svg width={15} height={15} viewBox="0 0 24 24" accessible={false}>
+                            <Path
+                              d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"
+                              fill="none"
+                              stroke={os.muted.color}
+                              strokeWidth={1.7}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </Svg>
+                        </Pressable>
                         <CatalogEditCell
                           kind="name"
                           label={`Название товара: ${p.name}`}
@@ -1241,10 +1328,13 @@ export function OrdersAdmin({
                           disabled={busy}
                           onChange={(id) => saveCatalogCell("product", p.id, p.unit_price, id)}
                         />
+                        {source && <View style={[os.cell, { width: 300 }]}>{source(p.id)}</View>}
                       </View>
                     ))}
             </View>
           </ScrollView>
+            </>)}
+          />
         </>
       )}
     </ScrollView>
