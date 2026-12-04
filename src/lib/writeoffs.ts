@@ -1,3 +1,4 @@
+import { decimalUnits } from '@/lib/order-rules';
 import { supabase } from '@/lib/supabase';
 
 export type WriteoffLocation = { id: string; name: string };
@@ -9,6 +10,7 @@ export type WriteoffRule = {
   category: string;
   sort_order: number;
   default_quantity: number | null;
+  quantity_step: number;
   threshold: number | null;
 };
 export type WriteoffEntry = {
@@ -32,6 +34,9 @@ export type WriteoffAlert = {
 };
 
 export const WRITE_OFF_PHOTOS = 'bar-writeoff-photos';
+
+const MAX_WRITEOFF_QUANTITY = 1000000;
+const WRITEOFF_STEP_DECIMALS = 6;
 
 const moscowDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -65,10 +70,37 @@ export function writeoffDateLabel(date: string) {
 export function parseWriteoffQuantity(text: string) {
   const value = text.trim().replace(',', '.');
   if (value === '') return null;
-  if (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) > 1000000) {
+  if (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) > MAX_WRITEOFF_QUANTITY) {
     throw new Error('Введите количество от 0 до 1 000 000.');
   }
   return Number(value);
+}
+
+export function parseWriteoffStep(text: string) {
+  const value = parseWriteoffQuantity(text);
+  const decimal = text.trim().replace(',', '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  if (!value || decimalUnits(decimal, WRITEOFF_STEP_DECIMALS) === null) {
+    throw new Error('Укажите положительный шаг с точностью до 6 знаков после запятой.');
+  }
+  return value;
+}
+
+export function changeWriteoffQuantity(text: string, step: number, direction: -1 | 1) {
+  const raw = text.trim().replace(',', '.') || '0';
+  if (!/^\d+(?:\.\d+)?$/.test(raw) || Number(raw) > MAX_WRITEOFF_QUANTITY) return null;
+  const stepText = step.toString();
+  const decimals = Math.max(raw.split('.')[1]?.length ?? 0, stepText.split('.')[1]?.length ?? 0);
+  const current = decimalUnits(raw, decimals);
+  const increment = decimalUnits(stepText, decimals);
+  if (current === null || increment === null || increment <= 0n) return null;
+  const next = current + BigInt(direction) * increment;
+  if (next <= 0n) return current > 0n ? '0' : null;
+
+  const scale = 10n ** BigInt(decimals);
+  if (next > BigInt(MAX_WRITEOFF_QUANTITY) * scale) return null;
+  const whole = (next / scale).toString();
+  const fraction = (next % scale).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return fraction ? whole + '.' + fraction : whole;
 }
 
 export function writeoffError(error: unknown) {
@@ -86,7 +118,7 @@ export async function fetchWriteoffLocations() {
 
 export async function fetchWriteoffRules(locationId: string) {
   const { data, error } = await supabase.from('bm_writeoff_rules')
-    .select('item_key,name,unit,category,sort_order,default_quantity,threshold')
+    .select('item_key,name,unit,category,sort_order,default_quantity,threshold,quantity_step')
     .eq('location_id', locationId).order('sort_order').order('name');
   if (error) throw error;
   return (data ?? []) as WriteoffRule[];
@@ -112,7 +144,7 @@ export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
   return {
     item_key: 'c:' + item.code,
     name: item.name, unit: item.unit, category: '', sort_order: 999,
-    default_quantity: null, threshold: null,
+    default_quantity: null, threshold: null, quantity_step: 1,
   };
 }
 

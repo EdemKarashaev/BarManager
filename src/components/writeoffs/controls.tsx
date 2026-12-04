@@ -6,13 +6,14 @@ import { getWriteoffPhoto } from '@/lib/writeoff-photo';
 import { type WriteoffCatalogItem, writeoffError } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 
-export function WriteoffButton({ title, onPress, disabled = false, primary = false, selected = false }: {
-  title: string; onPress: () => void; disabled?: boolean; primary?: boolean; selected?: boolean;
+export function WriteoffButton({ title, accessibilityLabel, onPress, disabled = false, primary = false, selected = false }: {
+  title: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; primary?: boolean; selected?: boolean;
 }) {
   const { colors, mode } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}

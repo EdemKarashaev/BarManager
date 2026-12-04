@@ -3,7 +3,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { pickWriteoffPhoto, uploadWriteoffPhoto } from '@/lib/writeoff-photo';
 import {
-  catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
+  catalogRule, changeWriteoffQuantity, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffCatalog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -31,6 +31,17 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
 
   function update(key: string, patch: Partial<Draft>) {
     setDraft(current => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...patch } }));
+  }
+
+  function stepQuantity(rule: WriteoffRule, direction: -1 | 1) {
+    setDraft(current => {
+      const row = current[rule.item_key] ?? EMPTY;
+      const quantity = changeWriteoffQuantity(row.quantity, rule.quantity_step, direction);
+      return quantity === null ? current : {
+        ...current,
+        [rule.item_key]: { ...row, quantity },
+      };
+    });
   }
 
   async function attach(key: string) {
@@ -110,12 +121,20 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
                   <WriteoffText>{rule.name}</WriteoffText>
                   {rule.unit ? <WriteoffText muted>{rule.unit}</WriteoffText> : null}
                 </View>
-                <WriteoffInput
-                  accessibilityLabel={`Количество, ${rule.name}`}
-                  editable={!busy} inputMode="decimal" selectTextOnFocus placeholder="—"
-                  value={value.quantity} onChangeText={quantity => update(key, { quantity })}
-                  invalid={exceeded} style={{ width: 84, textAlign: 'right' }}
-                />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <WriteoffButton title="−" accessibilityLabel={`Уменьшить количество, ${rule.name}`}
+                    disabled={busy || changeWriteoffQuantity(value.quantity, rule.quantity_step, -1) === null}
+                    onPress={() => stepQuantity(rule, -1)} />
+                  <WriteoffInput
+                    accessibilityLabel={`Количество, ${rule.name}`}
+                    editable={!busy} inputMode="decimal" selectTextOnFocus placeholder="—"
+                    value={value.quantity} onChangeText={quantity => update(key, { quantity })}
+                    invalid={exceeded} style={{ width: width < 500 ? 70 : 84, textAlign: 'right' }}
+                  />
+                  <WriteoffButton title="+" accessibilityLabel={`Увеличить количество, ${rule.name}`}
+                    disabled={busy || changeWriteoffQuantity(value.quantity, rule.quantity_step, 1) === null}
+                    onPress={() => stepQuantity(rule, 1)} />
+                </View>
                 {width >= 740 && exceeded && (
                   <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                     editable={!busy} value={value.comment} style={{ flex: 1 }}
