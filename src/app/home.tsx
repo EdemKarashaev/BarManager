@@ -1,3 +1,4 @@
+import { StaffAnnouncementList, useStaffAnnouncementInbox } from '@/components/staff-announcement-inbox';
 import { useWriteoffAlerts, WriteoffNotificationList } from "@/components/writeoffs/notifications";
 import {
   useRecipePhotoNotifications,
@@ -204,6 +205,7 @@ export default function HomeScreen() {
   }, [staffAllowed]));
 
   const notificationUserId = session?.user.id;
+  const staffInbox = useStaffAnnouncementInbox(staff && !offline ? notificationUserId : undefined);
 
   const {
     items: orderNotifications,
@@ -217,7 +219,7 @@ export default function HomeScreen() {
   const writeoffAlerts = useWriteoffAlerts(notificationUserId, staff?.roleId === 1 && ready && !offline && canManage('writeoffs'));
 
   const notificationCount =
-    requestCount + orderNotificationCount + photoNotifications.count + writeoffAlerts.count + (u.available ? 1 : 0);
+    requestCount + orderNotificationCount + photoNotifications.count + staffInbox.count + writeoffAlerts.count + (u.available ? 1 : 0);
 
 
   const sectionKeys: Record<Route, string> = {
@@ -542,6 +544,7 @@ if (route === 'transfers') {
             onPress={() => {
               setDropdownOpen(false);
               setNotificationsOpen(true);
+              void staffInbox.refresh();
             }}
             style={styles.headerButton}
             accessibilityLabel="Уведомления"
@@ -662,6 +665,7 @@ if (route === 'transfers') {
                 showsVerticalScrollIndicator={false}
               >
 
+              <StaffAnnouncementList key={notificationUserId} inbox={staffInbox} />
               {writeoffAlerts.items.length > 0 && (
                 <WriteoffNotificationList items={writeoffAlerts.items} onNavigate={() => setNotificationsOpen(false)} />
               )}
@@ -806,7 +810,7 @@ if (route === 'transfers') {
                     </Text>
                   </Pressable>
                 </>
-              ) : requestCount === 0 && orderNotifications.length === 0 && photoNotifications.items.length === 0 && writeoffAlerts.items.length === 0 ? (
+              ) : requestCount === 0 && orderNotifications.length === 0 && photoNotifications.items.length === 0 && writeoffAlerts.items.length === 0 && staffInbox.count === 0 && !staffInbox.error ? (
                 <View style={{
                   alignItems: 'center',
                   paddingVertical: 20,
