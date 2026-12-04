@@ -28,6 +28,7 @@ export function StaffAnnouncementSettings() {
   const [search, setSearch] = useState('');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [forceSound, setForceSound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -82,7 +83,7 @@ export function StaffAnnouncementSettings() {
     try {
       const subject = title.trim();
       const content = message.trim();
-      const key = JSON.stringify([recipientId, subject, content]);
+      const key = JSON.stringify([recipientId, subject, content, forceSound]);
 
       if (pendingRequest.current?.key !== key) {
         pendingRequest.current = { id: randomUUID(), key };
@@ -93,6 +94,7 @@ export function StaffAnnouncementSettings() {
         p_recipient_id: recipientId,
         p_title: subject,
         p_message: content,
+        p_force_sound: forceSound,
       });
       if (error) throw error;
 
@@ -100,6 +102,7 @@ export function StaffAnnouncementSettings() {
       setSentCount(data as number);
       setTitle('');
       setMessage('');
+      setForceSound(false);
       setRecipient(null);
       setAudience(null);
       setSearch('');
@@ -250,9 +253,41 @@ export function StaffAnnouncementSettings() {
             style={[inputStyle, { minHeight: 88, textAlignVertical: 'top' }]}
           />
 
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: forceSound, disabled: busy }}
+            disabled={busy}
+            onPress={() => {
+              setForceSound(value => !value);
+              resetFeedback();
+            }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}
+          >
+            <View style={{
+              width: 20,
+              height: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderWidth: 1,
+              borderColor: forceSound ? colors.primary : colors.muted,
+              borderRadius: 4,
+              backgroundColor: forceSound ? colors.primary : colors.input,
+            }}>
+              {forceSound && <Text style={{ color: colors.onPrimary, fontWeight: '700' }}>✓</Text>}
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: colors.text, fontWeight: '600' }}>
+                Отправить со звуком даже в тихие часы
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                С 22:00 до 09:00 по Москве оповещения приходят без звука. Включите для важного сообщения.
+              </Text>
+            </View>
+          </Pressable>
+
           {confirming && (
             <Text style={{ color: colors.text }}>
-              Получатель · {destination}
+              Получатель · {destination}{forceSound ? ' · Со звуком' : ''}
             </Text>
           )}
           {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.error }}>{error}</Text>}
