@@ -12,6 +12,7 @@ export type CatalogProduct = {
   supplier_id: string | null;
   unit: string;
   unit_price: string | null;
+  price_check?: { source: "manual" | "iiko"; checked_at: string; receipt_date: string | null; invoices: string[] };
   is_active: boolean;
 };
 export type CatalogSupplier = {
