@@ -1,5 +1,5 @@
 import { findIikoCandidates } from '@/lib/iiko-price-matching';
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { orderError, ordersRpc, type Catalog } from '@/lib/orders-api';
 import {
   iikoEligibleSource, previewIikoPrices, readIikoPrices,
@@ -34,9 +34,9 @@ export function IikoPriceImport({
   const [sourceKey, setSourceKey] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [working, setWorking] = useState(false);
+  const saving = useRef(false);
   const [autoLinks, setAutoLinks] = useState<PriceImportLink[]>([]);
-  const [decisions, setDecisions] = useState<Record<string, 'accepted' | 'rejected'>>({});
-  const [savedPrices, setSavedPrices] = useState<PriceUpdate[]>([]);
+  const [decisions, setDecisions] = useState<Record<string, 'rejected'>>({});
   const [compared, setCompared] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -99,10 +99,8 @@ export function IikoPriceImport({
   const preview = previewIikoPrices(
     lines, [...active.values(), ...proposedLinks], products, state.last, state.suppliers,
   );
-  const approved = preview.updates.filter((price) => decisions[priceKey(price)] === 'accepted');
-  const approvedKeys = new Set(approved.flatMap((price) => price.source_keys));
+
   const proposals = new Map(preview.updates.map((price) => [price.product_id, price]));
-  const savedByProduct = new Map(savedPrices.map((price) => [price.product_id, price]));
   const locked = working || disabled;
   const control = {
     background: colors.input, color: colors.text, border: '1px solid ' + colors.border,
@@ -219,22 +217,11 @@ export function IikoPriceImport({
     const proposal = foundProposal &&
       decisions[priceKey(foundProposal)] !== 'rejected'
       ? foundProposal : undefined;
-    const savedPrice = savedByProduct.get(id);
     const product = byProduct.get(id);
 
-    const savedMatches = savedPrice &&
-      product?.supplier_id === savedPrice.supplier_id &&
-      product.unit_price !== null &&
-      Number(product.unit_price) === Number(savedPrice.price);
-
-    const price = proposal ??
-      (savedMatches ? savedPrice : undefined);
+    const price = proposal;
 
     if (!price) {
-      const previous = state.last.find(
-        entry => entry.product_id === id
-      );
-
       const links = state.links.filter(
         link => link.product_id === id &&
           link.supplier_id === product?.supplier_id
@@ -247,29 +234,20 @@ export function IikoPriceImport({
         }}>Требует проверки</span>;
       }
 
-      if (links.length > 0) {
-        return <div style={{
-          display: 'grid',
-          gap: 3,
-          fontSize: 12,
-        }}>
-          {previous && <strong style={{
-            color: colors.text,
-            fontSize: 14,
-          }}>
-            {amount.format(Number(previous.price))}
-          </strong>}
-
-          <span style={{ color: colors.success }}>
-            ✓ Сопоставлено
-          </span>
-
-          {previous && <span style={{
-            color: colors.muted,
-          }}>
-            iiko · {previous.date}
-          </span>}
+      const check = product?.price_check;
+      if (product && check?.source === 'iiko' && product.unit_price !== null) {
+        return <div style={{ ...grid, fontSize: 12 }}>
+          <strong>{amount.format(Number(product.unit_price))}</strong>
+          <span style={{ color: colors.success }}>✓ Цена сохранена</span>
+          <span>{supplierNames.get(product.supplier_id ?? '')}</span>
+          <span>Дата: {check.receipt_date?.split('-').reverse().join('.') || 'Не указана'}</span>
+          <span>{check.invoices.length ? 'Накладная: ' + check.invoices.join('; ') : 'Номер накладной не указан'}</span>
         </div>;
+      }
+      if (links.length > 0) {
+        return <span style={{ color: colors.muted, fontSize: 12 }}>
+          Связь сохранена. Загрузите накладную, чтобы принять цену.
+        </span>;
       }
 
       const candidate = fallbackCandidates.get(id);
@@ -356,15 +334,13 @@ export function IikoPriceImport({
           <button type="button"
             title="Принять цену и соответствие"
             aria-label="Принять цену и соответствие"
-            disabled={locked || decision === 'accepted'}
+            disabled={locked}
             style={{
               ...control,
               padding: '3px 8px',
               color: colors.success,
             }}
-            onClick={() => setDecisions(prev => ({
-              ...prev, [key]: 'accepted',
-            }))}>
+            onClick={() => void apply(false, price)}>
             ✓
           </button>
 
@@ -401,9 +377,7 @@ export function IikoPriceImport({
       </div>}
 
       {decision && <div style={{ color: colors.muted }}>
-        {decision === 'accepted'
-          ? 'К сохранению'
-          : 'Отклонено'}
+        Отклонено
       </div>}
 
       {!proposal && <div style={{ color: colors.success }}>
@@ -448,7 +422,6 @@ export function IikoPriceImport({
     setFileName('');
     setAutoLinks([]);
     setDecisions({});
-    setSavedPrices([]);
     setCompared(false);
     setEdits({});
     setProductQuery('');
@@ -474,33 +447,38 @@ export function IikoPriceImport({
     }
   }
 
-  async function apply(linksOnly: boolean) {
+  async function apply(linksOnly: boolean, selected?: PriceUpdate) {
+    if (locked || saving.current) return;
+    const prices = linksOnly ? [] : selected ? [selected] : [];
+    const keys = new Set(prices.flatMap(price => price.source_keys));
+    const links = linksOnly ? changes : [
+      ...changes.filter(link => keys.has(link.source_key)),
+      ...proposedLinks.filter(link => keys.has(link.source_key))
+        .map(link => ({ ...link, previous_product_id: null, confirmed: true })),
+    ];
+    saving.current = true;
     setWorking(true);
     setError('');
     setMessage('');
     try {
       const result = await ordersRpc<{ updated: number; state: ImportState }>('bm_orders_iiko_prices_apply', {
-        p_links: linksOnly ? changes : [...changes, ...proposedLinks
-          .filter((link) => approvedKeys.has(link.source_key))
-          .map((link) => ({ ...link, previous_product_id: null, confirmed: true }))],
-        p_prices: linksOnly ? [] : approved,
+        p_links: links,
+        p_prices: prices,
       });
       setState(result.state);
-      setEdits({});
+      const savedKeys = new Set(links.map(link => link.source_key));
+      setEdits(drafts => Object.fromEntries(Object.entries(drafts).filter(([key]) => !savedKeys.has(key))));
       setConfirmed(false);
       setMessage(linksOnly ? 'Связи сохранены. Цены ждут подтверждения.'
         : 'Обновлено цен в каталоге: ' + result.updated + '.');
       if (!linksOnly) {
-        setSavedPrices((previous) => [
-          ...previous.filter((price) => !approved.some((update) => update.product_id === price.product_id)),
-          ...approved,
-        ]);
         setDecisions({});
         setCatalog(await ordersRpc<Catalog>('bm_orders_catalog'));
       }
     } catch (issue) {
       setError(orderError(issue));
     } finally {
+      saving.current = false;
       setWorking(false);
     }
   }
@@ -616,13 +594,13 @@ export function IikoPriceImport({
               </button>
               <button type="button" onClick={() => void apply(true)} disabled={locked || !changes.length}
                 style={control}>Сохранить привязки{changes.length ? ' (' + changes.length + ')' : ''}</button>
-              <button type="button" onClick={() => void apply(false)} disabled={locked || !approved.length}
-                style={{ ...control, borderColor: colors.primary }}>Обновить цены{approved.length ? ' (' + approved.length + ')' : ''}</button>
+
             </div>
           </>}
         </div>
       </details>
     </section>
+    {error && <div role="alert" style={{ color: colors.error }}>{error}</div>}
     {renderCatalog(renderSource)}
   </>;
 }
