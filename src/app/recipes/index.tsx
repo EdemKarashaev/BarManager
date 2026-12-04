@@ -153,7 +153,7 @@ export default function RecipesScreen() {
   ), [availableRecipes, query, activeCategory, activeFilter]);
 
   const reset = () => { setQuery(''); setCategory(''); setFilter('all'); };
-  return <SafeAreaView style={ui.screen}>
+  const header = <>
     <BackBar title="СПРАВОЧНИК" actions={session && canRead('recipes') &&
       <RecipeExport key={session.user.id + ':' + canArchive} recipes={recipes} activeSection={activeCategory}
         includeArchive={canArchive} offline={offline} />} />
@@ -228,7 +228,7 @@ export default function RecipesScreen() {
         onCreated={() => setRevision(v => v + 1)}
       />
     </View>}
-    {loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /><Text style={ui.body}>Загружаем ТТК…</Text></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v+1)} /> : <>
+    {!loading && !error && (
       <View style={s.syncRow}>
         <Text style={s.syncText}>Найдено: {shown.length}</Text>
         <Pressable onPress={() => setRevision(v => v + 1)}
@@ -238,12 +238,19 @@ export default function RecipesScreen() {
           </Text>
         </Pressable>
       </View>
-      <FlatList data={shown} keyExtractor={r => String(r.id)} keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}
+    )}
+  </>;
+
+  return <SafeAreaView style={ui.screen}>
+      <FlatList data={loading || error ? [] : shown} keyExtractor={r => String(r.id)} keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}
+        style={{ flex: 1 }}
+        ListHeaderComponent={header}
         refreshing={syncing && !loading} onRefresh={() => setRevision(v => v+1)}
-        ListEmptyComponent={<Message text={recipes.length ? 'По вашему запросу ничего не найдено.' : 'Доступных ТТК пока нет. Проверьте импорт данных и роль сотрудника.'} action={recipes.length ? 'Сбросить фильтры' : 'Обновить'} onPress={recipes.length ? reset : () => setRevision(v => v+1)} />}
+        ListEmptyComponent={loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /><Text style={ui.body}>Загружаем ТТК…</Text></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v + 1)} /> : <Message text={recipes.length ? 'По вашему запросу ничего не найдено.' : 'Доступных ТТК пока нет. Проверьте импорт данных и роль сотрудника.'} action={recipes.length ? 'Сбросить фильтры' : 'Обновить'} onPress={recipes.length ? reset : () => setRevision(v => v+1)} />}
         renderItem={({ item }) => <View style={{
           flexDirection: 'row',
           alignItems: 'center',
+          marginHorizontal: 14,
         }}><Pressable accessibilityRole="button" accessibilityLabel={`Открыть ТТК: ${item.name || 'Без названия'}`} onPress={() => router.push({ pathname: '/recipes/[id]', params: { id: String(item.id) } })}
           style={({ pressed }) => [s.card, { flex: 1, borderLeftColor: item.status === 'active' ? palette.border : statusColors[item.status] || palette.border }, pressed && { opacity: 0.75 }]}>
           <Text style={s.category}>{recipeSection(item)}</Text>
@@ -261,7 +268,6 @@ export default function RecipesScreen() {
           onChanged={() => setRevision(v => v + 1)}
         />}
         </View>} />
-    </>}
   </SafeAreaView>;
 }
 const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
@@ -330,7 +336,7 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
   input: { flex: 1, padding: 10, color: getThemepalette(bmMode).text, fontSize: 14, minHeight: 44 }, clear: { padding: 10 },
   chips: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 2, gap: 6 }, chip: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: getThemepalette(bmMode).panel, borderWidth: 1, borderColor: getThemepalette(bmMode).border }, selected: { backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#413035'), borderColor: (bmMode === 'light' ? '#D99BA1' : '#C45C63') },
   count: { marginHorizontal: 16, marginTop: 10, marginBottom: 6, color: getThemepalette(bmMode).muted, fontSize: 11, letterSpacing: 1.5 },
-  list: { paddingHorizontal: 14, paddingBottom: 20, gap: 6 },
+  list: { paddingBottom: 20, gap: 6 },
   card: { backgroundColor: getThemepalette(bmMode).panel, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, gap: 3, borderWidth: 1, borderColor: getThemepalette(bmMode).border, borderLeftWidth: 4 },
   chipText: { color: getThemepalette(bmMode).text, fontSize: 13, fontWeight: '500' },
   category: { color: getThemepalette(bmMode).muted, fontSize: 11 }, name: { color: getThemepalette(bmMode).text, fontSize: 17, fontWeight: '600', lineHeight: 22 },
