@@ -1,9 +1,8 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, type TextInputProps, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { supabase } from '@/lib/supabase';
 import { getWriteoffPhoto } from '@/lib/writeoff-photo';
-import { type WriteoffCatalogItem, writeoffError } from '@/lib/writeoffs';
+import { fetchWriteoffCatalog, type WriteoffCatalogItem, writeoffError } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 
 export function WriteoffButton({ title, onPress, disabled = false, primary = false, selected = false }: {
@@ -93,13 +92,11 @@ export function WriteoffCatalog({ onClose, onSelect, excluded }: {
 
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const result = await supabase.from('bm_writeoff_catalog').select('code,name,unit').order('name');
-      if (active) {
-        setItems((result.data ?? []) as WriteoffCatalogItem[]);
-        if (result.error) setError(writeoffError(result.error));
-      }
-    })();
+    void fetchWriteoffCatalog().then(data => {
+      if (active) setItems(data);
+    }, reason => {
+      if (active) setError(writeoffError(reason));
+    });
     return () => { active = false; };
   }, []);
 

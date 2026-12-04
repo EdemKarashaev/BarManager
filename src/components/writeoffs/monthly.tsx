@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { supabase } from '@/lib/supabase';
 import { exportWriteoffs } from '@/lib/writeoff-excel';
 import {
-  catalogRule, changeWriteoffMonth, parseWriteoffQuantity, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
+  catalogRule, changeWriteoffMonth, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
   writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
@@ -14,8 +14,8 @@ type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'cell'; row: Writeof
 const DATE_WIDTH = 72;
 const ROW_HEIGHT = 53;
 
-export function MonthlyWriteoffs({ location, month, days, rules, onMonth, onSaved }: {
-  location: WriteoffLocation; month: string; days: WriteoffDay[]; rules: WriteoffRule[];
+export function MonthlyWriteoffs({ location, month, days, rules, products, onMonth, onSaved }: {
+  location: WriteoffLocation; month: string; days: WriteoffDay[]; rules: WriteoffRule[]; products: WriteoffCatalogItem[];
   onMonth: (month: string) => void; onSaved: () => void;
 }) {
   const { colors, mode } = useAppTheme();
@@ -29,7 +29,7 @@ export function MonthlyWriteoffs({ location, month, days, rules, onMonth, onSave
   const today = writeoffToday();
   const dates = writeoffMonthDays(month);
   const byDate = new Map(days.map(day => [day.work_date, day]));
-  const allRows = writeoffReportRows(rules, days);
+  const allRows = writeoffReportRows(rules, days, products);
   const rows = allRows.filter(row => row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
   const nameWidth = width < 500 ? 122 : 254;
   const settingWidth = width < 500 ? 44 : 72;
@@ -68,7 +68,6 @@ export function MonthlyWriteoffs({ location, month, days, rules, onMonth, onSave
           <View style={{ flexDirection: 'row' }}>
             <GridCell width={nameWidth} label="Позиция" header alignStart />
             <GridCell width={settingWidth} label="Авто" accessibilityLabel="Автозначение" header />
-            <GridCell width={settingWidth} label="Порог" header />
           </View>
           {rows.map(row => (
             <View key={row.item_key} style={{ flexDirection: 'row' }}>
@@ -76,8 +75,6 @@ export function MonthlyWriteoffs({ location, month, days, rules, onMonth, onSave
                 onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
               <GridCell width={settingWidth} label={format(row.default_quantity)} onPress={() => setDialog({ kind: 'rule', row })}
                 accessibilityLabel={`Автозначение, ${row.name}, ${format(row.default_quantity)}`} />
-              <GridCell width={settingWidth} label={format(row.threshold)} onPress={() => setDialog({ kind: 'rule', row })}
-                accessibilityLabel={`Порог, ${row.name}, ${format(row.threshold)}`} />
             </View>
           ))}
         </View>
@@ -170,7 +167,6 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
   const [name, setName] = useState(editor.row.name);
   const [unit, setUnit] = useState(editor.row.unit);
   const [auto, setAuto] = useState(editor.row.default_quantity?.toString() ?? '');
-  const [threshold, setThreshold] = useState(editor.row.threshold?.toString() ?? '');
   const [quantity, setQuantity] = useState(existing?.quantity.toString() ?? '');
   const [comment, setComment] = useState(existing?.comment ?? '');
   const [photo, setPhoto] = useState('');
@@ -184,7 +180,7 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
       if (editor.kind === 'rule' && !name.trim()) throw new Error('Введите название позиции.');
       const result = editor.kind === 'rule' ? await supabase.rpc('bm_writeoff_admin_rule', {
         p_location: locationId, p_key: editor.row.item_key, p_name: name, p_unit: unit,
-        p_default: parseWriteoffQuantity(auto), p_threshold: parseWriteoffQuantity(threshold),
+        p_default: parseWriteoffQuantity(auto), p_threshold: null,
       }) : await supabase.rpc('bm_writeoff_admin_cell', {
         p_location: locationId, p_date: editor.date, p_revision: editor.day?.revision ?? 0,
         p_key: editor.row.item_key, p_quantity: parseWriteoffQuantity(quantity), p_comment: comment,
@@ -210,9 +206,6 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
           <WriteoffInput accessibilityLabel="Единица измерения" value={unit} onChangeText={setUnit} maxLength={30} editable={!busy} />
           <WriteoffText>Автозначение на каждый день</WriteoffText>
           <WriteoffInput accessibilityLabel="Автозначение на каждый день" value={auto} onChangeText={setAuto}
-            inputMode="decimal" placeholder="Пусто" editable={!busy} />
-          <WriteoffText>Порог для комментария или фото</WriteoffText>
-          <WriteoffInput accessibilityLabel="Порог для комментария или фото" value={threshold} onChangeText={setThreshold}
             inputMode="decimal" placeholder="Пусто" editable={!busy} />
         </> : <>
           <WriteoffText>{editor.row.name} {editor.row.unit ? '· ' + editor.row.unit : ''}</WriteoffText>

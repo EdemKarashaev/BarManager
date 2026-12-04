@@ -5,10 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WriteoffButton, WriteoffText } from '@/components/writeoffs/controls';
 import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/daily';
 import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
+import { SharedWriteoffThresholds } from '@/components/writeoffs/thresholds';
 import { usePermissions } from '@/lib/permissions';
 import {
-  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffDays, fetchWriteoffLocations,
-  fetchWriteoffRules, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffToday,
+  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffLocations,
+  fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -20,6 +21,8 @@ export default function WriteoffsScreen() {
   const { location: requestedLocation, date: requestedDate } = useLocalSearchParams<{ location?: string; date?: string }>();
   const [locations, setLocations] = useState<WriteoffLocation[] | null>(null);
   const [locationId, setLocationId] = useState('');
+  const [showThresholds, setShowThresholds] = useState(true);
+  const admin = !!staff?.isAdmin;
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const allowed = ready && canManage('writeoffs') && !!session;
@@ -57,19 +60,27 @@ export default function WriteoffsScreen() {
             <WriteoffText alert>{error}</WriteoffText>
             <WriteoffButton title="Повторить" onPress={() => { setError(''); setReload(value => value + 1); }} />
           </View>
-        ) : locations === null ? <ActivityIndicator color={colors.accent} /> : !location ? (
-          <WriteoffText muted>За вашей учётной записью ещё не закреплён ресторан.</WriteoffText>
-        ) : <>
-          {locations.length > 1 ? (
+        ) : locations === null ? <ActivityIndicator color={colors.accent} /> : <>
+          {admin && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {locations.map(item => (
-                <WriteoffButton key={item.id} title={item.name} selected={location.id === item.id} onPress={() => setLocationId(item.id)} />
-              ))}
+              <WriteoffButton title="Общие пороги" selected={showThresholds} onPress={() => setShowThresholds(true)} />
+              <WriteoffButton title="По ресторанам" selected={!showThresholds} onPress={() => setShowThresholds(false)} />
             </View>
-          ) : <WriteoffText>{location.name}</WriteoffText>}
-          <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location}
-            admin={!!staff?.isAdmin} senior={staff?.roleId === 1} userId={session.user.id}
-            initialDate={location.id === requestedLocation ? requestedDate : undefined} />
+          )}
+          {admin && showThresholds ? <SharedWriteoffThresholds /> : !location ? (
+            <WriteoffText muted>За вашей учётной записью ещё не закреплён ресторан.</WriteoffText>
+          ) : <>
+            {locations.length > 1 ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {locations.map(item => (
+                  <WriteoffButton key={item.id} title={item.name} selected={location.id === item.id} onPress={() => setLocationId(item.id)} />
+                ))}
+              </View>
+            ) : <WriteoffText>{location.name}</WriteoffText>}
+            <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location}
+              admin={admin} senior={staff?.roleId === 1} userId={session.user.id}
+              initialDate={location.id === requestedLocation ? requestedDate : undefined} />
+          </>}
         </>}
       </ScrollView>
     </SafeAreaView>
@@ -85,7 +96,7 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
   const twoDaysAgo = changeWriteoffDate(today, -2);
   const [date, setDate] = useState(initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today);
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; version: number } | null>(null);
+  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; version: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -103,10 +114,11 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
     void Promise.all([
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
       senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-    ]).then(([rules, days, pending]) => {
+      admin ? fetchWriteoffCatalog() : Promise.resolve([]),
+    ]).then(([rules, days, pending, products]) => {
       if (active) {
         setError('');
-        setRecords({ rules, days, pending, version });
+        setRecords({ rules, days, pending, products, version });
       }
     }, reason => {
       if (active) setError(writeoffError(reason));
@@ -133,7 +145,7 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
       {loading || !records ? (
         loading ? <ActivityIndicator color={colors.accent} /> : null
       ) : admin ? (
-        <MonthlyWriteoffs key={month} location={location} month={month} days={records.days} rules={records.rules}
+        <MonthlyWriteoffs key={month} location={location} month={month} days={records.days} rules={records.rules} products={records.products}
           onMonth={value => { setLoading(true); setMonth(value); }} onSaved={reload} />
       ) : <>
         {records.pending.length > 0 && (
