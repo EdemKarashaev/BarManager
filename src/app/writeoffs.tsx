@@ -2,14 +2,14 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WriteoffButton, WriteoffText } from '@/components/writeoffs/controls';
+import { WriteoffButton, WriteoffDialog, WriteoffText } from '@/components/writeoffs/controls';
 import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/daily';
 import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
 import { SharedWriteoffThresholds } from '@/components/writeoffs/thresholds';
 import { usePermissions } from '@/lib/permissions';
 import {
   changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffLocations,
-  fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffToday,
+  fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -96,6 +96,14 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
   const twoDaysAgo = changeWriteoffDate(today, -2);
   const [date, setDate] = useState(initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today);
   const [month, setMonth] = useState(today.slice(0, 7));
+  const [datePicker, setDatePicker] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  function chooseDate(value: string) {
+    setDate(value);
+    setEditing(false);
+    setDatePicker(false);
+  }
   const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; version: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -109,12 +117,14 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
   useEffect(() => {
     if (!focused) return;
     let active = true;
-    const first = admin ? month + '-01' : changeWriteoffDate(today, -2);
+    const recent = changeWriteoffDate(today, -2);
+    const monthStart = today.slice(0, 7) + '-01';
+    const first = admin ? month + '-01' : senior && monthStart < recent ? monthStart : recent;
     const end = admin ? changeWriteoffMonth(month, 1) + '-01' : changeWriteoffDate(today, 1);
     void Promise.all([
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
       senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-      admin ? fetchWriteoffCatalog() : Promise.resolve([]),
+      admin || senior ? fetchWriteoffCatalog() : Promise.resolve([]),
     ]).then(([rules, days, pending, products]) => {
       if (active) {
         setError('');
@@ -129,13 +139,17 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
   }, [admin, focused, month, today, location.id, senior, version]);
 
   const day = records?.days.find(item => item.work_date === date) ?? records?.pending.find(item => item.work_date === date);
+  const canEdit = senior && !!day && date >= yesterday && date <= today;
+  const canSubmit = date <= today && (date >= twoDaysAgo || (senior && date.startsWith(today.slice(0, 7))));
+  const canShowForm = (!day && canSubmit) || (editing && canEdit);
   return (
     <View style={{ gap: 12 }}>
       {!admin && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => setDate(today)} />
-          <WriteoffButton title={`Вчера · ${writeoffDateLabel(yesterday)}`} selected={date === yesterday} onPress={() => setDate(yesterday)} />
-          <WriteoffButton title={`Позавчера · ${writeoffDateLabel(twoDaysAgo)}`} selected={date === twoDaysAgo} onPress={() => setDate(twoDaysAgo)} />
+          <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => chooseDate(today)} />
+          <WriteoffButton title={`Вчера · ${writeoffDateLabel(yesterday)}`} selected={date === yesterday} onPress={() => chooseDate(yesterday)} />
+          <WriteoffButton title={`Позавчера · ${writeoffDateLabel(twoDaysAgo)}`} selected={date === twoDaysAgo} onPress={() => chooseDate(twoDaysAgo)} />
+          {senior && <WriteoffButton title="Выбрать дату" onPress={() => setDatePicker(true)} disabled={loading} />}
         </View>
       )}
       <View style={{ alignSelf: 'flex-start' }}>
@@ -154,21 +168,43 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {records.pending.map(item => (
                 <WriteoffButton key={item.work_date} title={writeoffDateLabel(item.work_date)}
-                  selected={date === item.work_date} onPress={() => setDate(item.work_date)} />
+                  selected={date === item.work_date} onPress={() => chooseDate(item.work_date)} />
               ))}
             </View>
           </View>
         )}
-        {day ? <DailyWriteoffReview key={day.work_date + ':' + day.revision} day={day} locationId={location.id}
-          canApprove={senior} onSaved={() => {
-            if (date < twoDaysAgo) setDate(today);
-            reload();
-          }} />
-          : date >= twoDaysAgo && date <= today ? (
-            <DailyWriteoffForm key={date + ':' + records.version} date={date} rules={records.rules} locationId={location.id}
-              userId={userId} senior={senior} onSaved={reload} />
-          ) : <WriteoffText muted>За этот день нет заявки на подтверждение.</WriteoffText>}
+        {canShowForm ? <>
+          {senior && <WriteoffText>{editing ? 'Правка списания' : 'Списание'} · {writeoffDateLabel(date)}</WriteoffText>}
+          <DailyWriteoffForm key={date + ':' + records.version + ':' + (day?.revision ?? 'new')}
+            date={date} rules={records.rules} products={records.products} existing={editing ? day : undefined}
+            locationId={location.id} userId={userId} senior={senior}
+            onCancel={editing ? () => setEditing(false) : undefined}
+            onSaved={() => { setEditing(false); reload(); }} />
+        </> : day ? <>
+          {canEdit && (
+            <View style={{ alignSelf: 'flex-start' }}>
+              <WriteoffButton title="Редактировать списание" onPress={() => setEditing(true)} />
+            </View>
+          )}
+          <DailyWriteoffReview key={day.work_date + ':' + day.revision} day={day} locationId={location.id}
+            canApprove={senior} onSaved={() => {
+              if (date < twoDaysAgo && !canSubmit) chooseDate(today);
+              reload();
+            }} />
+        </> : <WriteoffText muted>За этот день нет заявки на подтверждение.</WriteoffText>}
       </>}
+      {datePicker && (
+        <WriteoffDialog title={new Intl.DateTimeFormat('ru', {
+          month: 'long', year: 'numeric', timeZone: 'UTC',
+        }).format(new Date(today.slice(0, 7) + '-01T00:00:00Z'))} onClose={() => setDatePicker(false)}>
+          <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {writeoffMonthDays(today.slice(0, 7)).filter(value => value <= today).reverse().map(value => (
+              <WriteoffButton key={value} title={writeoffDateLabel(value)}
+                selected={value === date} onPress={() => chooseDate(value)} />
+            ))}
+          </ScrollView>
+        </WriteoffDialog>
+      )}
     </View>
   );
 }

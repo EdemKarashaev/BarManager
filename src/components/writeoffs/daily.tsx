@@ -3,7 +3,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { pickWriteoffPhoto, uploadWriteoffPhoto } from '@/lib/writeoff-photo';
 import {
-  catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
+  catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffCatalog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -11,23 +11,36 @@ import { WriteoffButton, WriteoffCatalog, WriteoffInput, WriteoffPhoto, Writeoff
 type Draft = { quantity: string; comment: string; photoUri?: string; photoPath?: string };
 const EMPTY: Draft = { quantity: '', comment: '' };
 
-export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onSaved }: {
-  date: string; rules: WriteoffRule[]; locationId: string; userId: string; senior: boolean; onSaved: () => void;
+export function DailyWriteoffForm({ date, rules, products, existing, locationId, userId, senior, onSaved, onCancel }: {
+  date: string; rules: WriteoffRule[]; products: WriteoffCatalogItem[]; existing?: WriteoffDay;
+  locationId: string; userId: string; senior: boolean; onSaved: () => void; onCancel?: () => void;
 }) {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
-  const [draft, setDraft] = useState<Record<string, Draft>>(() => Object.fromEntries(
-    rules.filter(isDailyWriteoffRule).map(rule => [
+  const dailyRules = rules.filter(isDailyWriteoffRule);
+  const [draft, setDraft] = useState<Record<string, Draft>>(() => existing
+    ? Object.fromEntries(Object.entries(existing.entries).map(([key, value]) => [
+      key, { quantity: value.quantity.toString(), comment: value.comment, photoPath: value.photo ?? undefined },
+    ]))
+    : Object.fromEntries(dailyRules.map(rule => [
       rule.item_key, { quantity: rule.default_quantity?.toString() ?? '', comment: '' },
-    ]),
-  ));
-  const [extras, setExtras] = useState<WriteoffRule[]>([]);
+    ])));
+  const [extras, setExtras] = useState<WriteoffRule[]>(() =>
+    Object.entries(existing?.entries ?? {}).flatMap(([key, value]) => {
+      if (dailyRules.some(rule => rule.item_key === key)) return [];
+      const rule = rules.find(item => item.item_key === key);
+      const product = products.find(item => key === 'c:' + item.code);
+      return [rule ?? {
+        ...catalogRule({ code: key.slice(2), name: value.name, unit: value.unit, threshold: product?.threshold ?? null }),
+        item_key: key,
+      }];
+    }));
   const [catalogOpen, setCatalogOpen] = useState(false);
-  const [preview, setPreview] = useState('');
+  const [preview, setPreview] = useState<{ uri?: string; path?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
-  const dailyRows = [...rules.filter(isDailyWriteoffRule), ...extras];
+  const dailyRows = [...dailyRules, ...extras];
 
   function update(key: string, patch: Partial<Draft>) {
     setDraft(current => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...patch } }));
@@ -61,12 +74,15 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
             throw new Error(`Проверьте количество для «${rule.name}».`);
           }
           if (quantity === null) return [];
-          if (rule.threshold !== null && quantity > rule.threshold && !value.comment.trim() && !value.photoUri) {
+          const saved = existing?.entries[rule.item_key];
+          const unchanged = saved?.quantity === quantity && !saved.comment && !saved.photo;
+          if (rule.threshold !== null && quantity > rule.threshold && !unchanged &&
+            !value.comment.trim() && !value.photoUri && !value.photoPath) {
             throw new Error(`Добавьте комментарий или фото для «${rule.name}».`);
           }
           return [{ rule, value, quantity }];
         });
-        if (!filled.length) throw new Error('Введите количество или выберите «Списаний не было».');
+        if (!filled.length && !existing) throw new Error('Введите количество или выберите «Списаний не было».');
         for (const { rule, value, quantity } of filled) {
           let photo = value.photoPath;
           if (!photo && value.photoUri) {
@@ -76,9 +92,10 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
           entries[rule.item_key] = { quantity, comment: value.comment.trim(), photo };
         }
       }
-      const { error: rpcError } = await supabase.rpc('bm_writeoff_submit', {
-        p_location: locationId, p_date: date, p_entries: entries,
-      });
+      const params = { p_location: locationId, p_date: date, p_entries: entries };
+      const { error: rpcError } = existing
+        ? await supabase.rpc('bm_writeoff_save', { ...params, p_revision: existing.revision })
+        : await supabase.rpc('bm_writeoff_submit', params);
       if (rpcError) throw rpcError;
       onSaved();
     } catch (reason) {
@@ -96,6 +113,9 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
         const key = rule.item_key;
         const value = draft[key] ?? EMPTY;
         const exceeded = rule.threshold !== null && Number(value.quantity.replace(',', '.')) > rule.threshold;
+        const saved = existing?.entries[key];
+        const hasPhoto = !!(value.photoUri || value.photoPath);
+        const showEvidence = exceeded || !!(saved?.comment || saved?.photo || value.comment || hasPhoto);
         const section = rule.category || 'Дополнительные позиции';
         const newSection = index === 0 || rule.category !== dailyRows[index - 1].category;
         return (
@@ -106,7 +126,7 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
               paddingHorizontal: 10, paddingVertical: 8, gap: 8, backgroundColor: colors.surface,
             }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <View style={{ flex: width >= 740 && exceeded ? 0.85 : 1, gap: 3 }}>
+                <View style={{ flex: width >= 740 && showEvidence ? 0.85 : 1, gap: 3 }}>
                   <WriteoffText>{rule.name}</WriteoffText>
                   {rule.unit ? <WriteoffText muted>{rule.unit}</WriteoffText> : null}
                 </View>
@@ -116,24 +136,26 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
                   value={value.quantity} onChangeText={quantity => update(key, { quantity })}
                   invalid={exceeded} style={{ width: 84, textAlign: 'right' }}
                 />
-                {width >= 740 && exceeded && (
+                {width >= 740 && showEvidence && (
                   <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                     editable={!busy} value={value.comment} style={{ flex: 1 }}
                     onChangeText={comment => update(key, { comment })} maxLength={2000} />
                 )}
               </View>
-              {exceeded && (
+              {showEvidence && (
                 <View style={{ gap: 6, paddingTop: 1 }}>
-                  <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>
+                  {exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
                   {width < 740 && (
                     <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                       editable={!busy} value={value.comment}
                       onChangeText={comment => update(key, { comment })} maxLength={2000} />
                   )}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    <WriteoffButton title={value.photoUri ? 'Заменить фото' : 'Прикрепить фото'} disabled={busy || picking} onPress={() => void attach(key)} />
-                    {!!value.photoUri && <>
-                      <WriteoffButton title="Открыть фото" onPress={() => setPreview(value.photoUri ?? '')} />
+                    <WriteoffButton title={hasPhoto ? 'Заменить фото' : 'Прикрепить фото'} disabled={busy || picking} onPress={() => void attach(key)} />
+                    {hasPhoto && <>
+                      <WriteoffButton title="Открыть фото" onPress={() => setPreview(
+                        value.photoUri ? { uri: value.photoUri } : { path: value.photoPath },
+                      )} />
                       <WriteoffButton title="Убрать фото" disabled={busy} onPress={() => update(key, { photoUri: undefined, photoPath: undefined })} />
                     </>}
                   </View>
@@ -153,13 +175,12 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
       })}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <WriteoffButton title="+ Добавить позицию" disabled={busy} onPress={() => setCatalogOpen(true)} />
-        {hasValues ? (
-          <WriteoffButton title={busy ? 'Сохранение…' : senior ? 'Подтвердить списание' : 'Отправить старшему'}
-            primary disabled={busy || picking} onPress={() => void submit()} />
-        ) : (
-          <WriteoffButton title={busy ? 'Сохранение…' : 'Списаний не было'}
-            primary disabled={busy || picking} onPress={() => void submit(true)} />
-        )}
+        {onCancel && <WriteoffButton title="Отменить правку" disabled={busy || picking} onPress={onCancel} />}
+        <WriteoffButton
+          title={busy ? 'Сохранение…' : existing ? 'Сохранить изменения'
+            : hasValues ? senior ? 'Подтвердить списание' : 'Отправить старшему' : 'Списаний не было'}
+          primary disabled={busy || picking} onPress={() => void submit(!hasValues)}
+        />
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
       {catalogOpen && (
@@ -171,7 +192,7 @@ export function DailyWriteoffForm({ date, rules, locationId, userId, senior, onS
             setCatalogOpen(false);
           }} />
       )}
-      {preview ? <WriteoffPhoto uri={preview} onClose={() => setPreview('')} /> : null}
+      {preview ? <WriteoffPhoto {...preview} onClose={() => setPreview(null)} /> : null}
     </View>
   );
 }
