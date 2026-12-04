@@ -184,7 +184,10 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
       {catalogOpen && (
-        <WriteoffCatalog excluded={new Set(dailyRows.map(rule => rule.item_key))} onClose={() => setCatalogOpen(false)}
+        <WriteoffCatalog excluded={new Set([
+          ...dailyRows.map(rule => rule.item_key),
+          ...rules.filter(rule => !rule.is_active).map(rule => rule.item_key),
+        ])} onClose={() => setCatalogOpen(false)}
           onSelect={item => {
             const rule = rules.find(r => r.item_key === 'c:' + item.code) ?? catalogRule(item);
             setExtras(current => [...current, rule]);

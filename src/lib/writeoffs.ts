@@ -11,6 +11,8 @@ export type WriteoffRule = {
   unit: string;
   category: string;
   sort_order: number;
+  is_active: boolean;
+  show_daily: boolean;
   default_quantity: number | null;
   threshold: number | null;
 };
@@ -89,8 +91,8 @@ export async function fetchWriteoffLocations() {
 
 export async function fetchWriteoffRules(locationId: string) {
   const { data, error } = await supabase.from('bm_writeoff_rules')
-    .select('item_key,name,unit,category,sort_order,default_quantity,shared:bm_writeoff_thresholds(threshold)')
-    .eq('location_id', locationId).order('sort_order').order('name')
+    .select('item_key,name,unit,category,sort_order,is_active,show_daily,default_quantity,shared:bm_writeoff_thresholds(threshold)')
+    .eq('location_id', locationId).order('sort_order').order('name').order('item_key')
     .overrideTypes<(Omit<WriteoffRule, 'threshold'> & ThresholdJoin)[], { merge: false }>();
   if (error) throw error;
   return (data ?? [])
@@ -141,12 +143,36 @@ export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
   return {
     item_key: 'c:' + item.code,
     name: item.name, unit: item.unit, category: '', sort_order: 999,
-    default_quantity: null, threshold: item.threshold,
+    is_active: true, show_daily: false, default_quantity: null, threshold: item.threshold,
   };
 }
 
 export function isDailyWriteoffRule(rule: WriteoffRule) {
-  return rule.item_key.startsWith('t:') || rule.default_quantity !== null;
+  return rule.is_active && (rule.show_daily || rule.item_key.startsWith('t:') || rule.default_quantity !== null);
+}
+
+export async function addWriteoffRow(location: string, value: { code: string } | { name: string; unit: string }) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_add_row', {
+    p_location: location,
+    p_code: 'code' in value ? value.code : null,
+    p_name: 'name' in value ? value.name : null,
+    p_unit: 'unit' in value ? value.unit : null,
+  });
+  if (error) throw error;
+}
+
+export async function setWriteoffRowActive(location: string, key: string, active: boolean) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_row_active', {
+    p_location: location, p_key: key, p_active: active,
+  });
+  if (error) throw error;
+}
+
+export async function reorderWriteoffRows(location: string, expected: string[], order: string[]) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_row_order', {
+    p_location: location, p_expected: expected, p_order: order,
+  });
+  if (error) throw error;
 }
 
 export function writeoffReportRows(

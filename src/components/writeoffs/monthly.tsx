@@ -3,12 +3,13 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { supabase } from '@/lib/supabase';
 import { exportWriteoffs } from '@/lib/writeoff-excel';
 import {
-  catalogRule, changeWriteoffMonth, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
+  changeWriteoffMonth, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
   writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
-import { WriteoffButton, WriteoffCatalog, WriteoffDialog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
+import { WriteoffButton, WriteoffDialog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
 import { DailyWriteoffReview } from './daily';
+import { WriteoffRowsManager } from './rows';
 
 type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'cell'; row: WriteoffRule; date: string; day?: WriteoffDay };
 const DATE_WIDTH = 72;
@@ -22,7 +23,7 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
   const { width } = useWindowDimensions();
   const [dialog, setDialog] = useState<Editor | null>(null);
   const [review, setReview] = useState('');
-  const [catalog, setCatalog] = useState(false);
+  const [manageRows, setManageRows] = useState(false);
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
@@ -30,7 +31,7 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
   const dates = writeoffMonthDays(month);
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);
-  const rows = allRows.filter(row => row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+  const rows = allRows.filter(row => row.is_active && row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
   const nameWidth = width < 500 ? 122 : 254;
   const settingWidth = width < 500 ? 44 : 72;
   const selectedDay = byDate.get(review);
@@ -39,7 +40,8 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
     setExporting(true);
     setError('');
     try {
-      await exportWriteoffs(location.name, month, allRows, days);
+      const used = new Set(days.flatMap(day => Object.keys(day.entries)));
+      await exportWriteoffs(location.name, month, allRows.filter(row => row.is_active || used.has(row.item_key)), days);
     } catch (reason) {
       setError(writeoffError(reason));
     } finally {
@@ -59,7 +61,7 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
-        <WriteoffButton title="+ Позиция из инвенты" onPress={() => setCatalog(true)} />
+        <WriteoffButton title="Управление строками" onPress={() => setManageRows(true)} />
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
       <WriteoffText muted>Нажмите на ячейку, чтобы изменить её. Даты с заявками на проверке отмечены точкой.</WriteoffText>
@@ -111,8 +113,8 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
         </ScrollView>
       </View>
       {!rows.length && <WriteoffText muted>Позиций не найдено</WriteoffText>}
-      {catalog && <WriteoffCatalog excluded={new Set(allRows.map(row => row.item_key))} onClose={() => setCatalog(false)}
-        onSelect={item => { setCatalog(false); setDialog({ kind: 'rule', row: catalogRule(item) }); }} />}
+      {manageRows && <WriteoffRowsManager locationId={location.id} rules={rules}
+        onClose={() => setManageRows(false)} onSaved={onSaved} />}
       {dialog && (
         <AdminWriteoffEditor locationId={location.id} editor={dialog} onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); onSaved(); }} />
