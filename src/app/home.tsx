@@ -1,3 +1,4 @@
+import { useWriteoffAlerts, WriteoffNotificationList } from "@/components/writeoffs/notifications";
 import {
   useRecipePhotoNotifications,
   RecipePhotoNotificationList,
@@ -213,8 +214,10 @@ export default function HomeScreen() {
   const requestCount = staffAllowed ? pendingCount : 0;
   const photoNotifications = useRecipePhotoNotifications();
 
+  const writeoffAlerts = useWriteoffAlerts(notificationUserId, staff?.roleId === 1 && ready && !offline && canManage('writeoffs'));
+
   const notificationCount =
-    requestCount + orderNotificationCount + photoNotifications.count + (u.available ? 1 : 0);
+    requestCount + orderNotificationCount + photoNotifications.count + writeoffAlerts.count + (u.available ? 1 : 0);
 
 
   const sectionKeys: Record<Route, string> = {
@@ -354,6 +357,7 @@ export default function HomeScreen() {
 
     if (!canRead(sectionKeys[route])) return;
 
+    if (route === 'writeoffs') { setDropdownOpen(false); router.push('/writeoffs'); return; }
     if (route === 'order') { setDropdownOpen(false); router.push('/orders'); return; }
     if (route === 'labels') {
       if (!canRead('recipes') || !canRead('storage')) return;
@@ -658,6 +662,10 @@ if (route === 'transfers') {
                 showsVerticalScrollIndicator={false}
               >
 
+              {writeoffAlerts.items.length > 0 && (
+                <WriteoffNotificationList items={writeoffAlerts.items} onNavigate={() => setNotificationsOpen(false)} />
+              )}
+
               {photoNotifications.items.length > 0 && (
                 <RecipePhotoNotificationList />
               )}
@@ -798,7 +806,7 @@ if (route === 'transfers') {
                     </Text>
                   </Pressable>
                 </>
-              ) : requestCount === 0 && orderNotifications.length === 0 && photoNotifications.items.length === 0 ? (
+              ) : requestCount === 0 && orderNotifications.length === 0 && photoNotifications.items.length === 0 && writeoffAlerts.items.length === 0 ? (
                 <View style={{
                   alignItems: 'center',
                   paddingVertical: 20,

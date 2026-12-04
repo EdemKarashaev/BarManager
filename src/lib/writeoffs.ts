@@ -1,0 +1,136 @@
+import { supabase } from '@/lib/supabase';
+
+export type WriteoffLocation = { id: string; name: string };
+export type WriteoffCatalogItem = { code: string; name: string; unit: string };
+export type WriteoffRule = {
+  item_key: string;
+  name: string;
+  unit: string;
+  category: string;
+  sort_order: number;
+  default_quantity: number | null;
+  threshold: number | null;
+};
+export type WriteoffEntry = {
+  name: string;
+  unit: string;
+  quantity: number;
+  comment: string;
+  photo: string | null;
+};
+export type WriteoffDay = {
+  work_date: string;
+  status: 'pending' | 'approved';
+  entries: Record<string, WriteoffEntry>;
+  revision: number;
+};
+export type WriteoffAlert = {
+  id: number;
+  location_id: string;
+  work_date: string;
+  kind: 'approval' | 'missing';
+};
+
+export const WRITE_OFF_PHOTOS = 'bar-writeoff-photos';
+
+const moscowDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function writeoffToday() {
+  return moscowDate.format(new Date());
+}
+
+export function changeWriteoffDate(isoDate: string, days: number) {
+  const date = new Date(isoDate + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function changeWriteoffMonth(month: string, months: number) {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 7);
+}
+
+export function writeoffMonthDays(month: string) {
+  const length = Number(changeWriteoffDate(changeWriteoffMonth(month, 1) + '-01', -1).slice(-2));
+  return Array.from({ length }, (_, i) => month + '-' + String(i + 1).padStart(2, '0'));
+}
+
+export function writeoffDateLabel(date: string) {
+  return date.split('-').reverse().join('.');
+}
+
+export function parseWriteoffQuantity(text: string) {
+  const value = text.trim().replace(',', '.');
+  if (value === '') return null;
+  if (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) > 1000000) {
+    throw new Error('Введите количество от 0 до 1 000 000.');
+  }
+  return Number(value);
+}
+
+export function writeoffError(error: unknown) {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message;
+  }
+  return 'Не удалось сохранить данные. Попробуйте ещё раз.';
+}
+
+export async function fetchWriteoffLocations() {
+  const { data, error } = await supabase.rpc('bm_writeoff_locations');
+  if (error) throw error;
+  return (data ?? []) as WriteoffLocation[];
+}
+
+export async function fetchWriteoffRules(locationId: string) {
+  const { data, error } = await supabase.from('bm_writeoff_rules')
+    .select('item_key,name,unit,category,sort_order,default_quantity,threshold')
+    .eq('location_id', locationId).order('sort_order').order('name');
+  if (error) throw error;
+  return (data ?? []) as WriteoffRule[];
+}
+
+const DAY_FIELDS = 'work_date,status,entries,revision';
+
+export async function fetchWriteoffDays(locationId: string, first: string, end: string) {
+  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
+    .eq('location_id', locationId).gte('work_date', first).lt('work_date', end).order('work_date');
+  if (error) throw error;
+  return (data ?? []) as WriteoffDay[];
+}
+
+export async function fetchPendingWriteoffs(locationId: string) {
+  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
+    .eq('location_id', locationId).eq('status', 'pending').order('work_date', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as WriteoffDay[];
+}
+
+export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
+  return {
+    item_key: 'c:' + item.code,
+    name: item.name, unit: item.unit, category: '', sort_order: 999,
+    default_quantity: null, threshold: null,
+  };
+}
+
+export function isDailyWriteoffRule(rule: WriteoffRule) {
+  return rule.item_key.startsWith('t:') || rule.default_quantity !== null;
+}
+
+export function writeoffReportRows(rules: WriteoffRule[], days: WriteoffDay[]) {
+  const rows = new Map(rules.map(rule => [rule.item_key, rule]));
+  for (const day of days) {
+    for (const [key, entry] of Object.entries(day.entries)) {
+      if (!rows.has(key)) {
+        rows.set(key, {
+          ...catalogRule({ code: key.slice(2), name: entry.name, unit: entry.unit }),
+          item_key: key,
+        });
+      }
+    }
+  }
+  return [...rows.values()];
+}
