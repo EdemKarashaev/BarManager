@@ -1,3 +1,6 @@
+import { StaffAnnouncementSettings } from '@/components/staff-announcement-settings';
+import { usePermissions } from '@/lib/permissions';
+import { useAuth } from '@/providers/auth';
 import { PrintSettings } from '@/components/print-settings';
 import { ProfileSettings } from '@/components/profile-settings';
 import { UpdateSettings } from '@/components/update-settings';
@@ -12,12 +15,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function SettingsScreen() {
   const { colors } = useAppTheme();
+  const { session, staff, offline } = useAuth();
+  const { ready, canManage } = usePermissions();
   const version = APP_VERSION;
   const channel = Constants.expoConfig?.extra?.releaseChannel ?? 'beta';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
           padding: 12,
@@ -44,6 +50,9 @@ export default function SettingsScreen() {
         <ThemeSelector />
         <ChangePassword />
         <UpdateSettings />
+        {session && staff?.isAdmin && ready && canManage('staff') && !offline && (
+          <StaffAnnouncementSettings key={session.user.id} />
+        )}
         <PrintSettings />
 
         <View style={{ flex: 1, minHeight: 20 }} />
