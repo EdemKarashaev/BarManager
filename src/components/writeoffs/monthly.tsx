@@ -3,14 +3,14 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { supabase } from '@/lib/supabase';
 import { exportWriteoffs } from '@/lib/writeoff-excel';
 import {
-  catalogRule, changeWriteoffMonth, parseWriteoffQuantity, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
+  catalogRule, changeWriteoffMonth, parseWriteoffQuantity, parseWriteoffStep, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
   writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffCatalog, WriteoffDialog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
 import { DailyWriteoffReview } from './daily';
 
-type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'cell'; row: WriteoffRule; date: string; day?: WriteoffDay };
+type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'step'; row: WriteoffRule } | { kind: 'cell'; row: WriteoffRule; date: string; day?: WriteoffDay };
 const DATE_WIDTH = 72;
 const ROW_HEIGHT = 53;
 
@@ -66,12 +66,15 @@ export function MonthlyWriteoffs({ location, month, days, rules, onMonth, onSave
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}>
         <View style={{ zIndex: 1, borderRightWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row' }}>
+            <GridCell width={settingWidth} label="Шаг" accessibilityLabel="Шаг списания" header />
             <GridCell width={nameWidth} label="Позиция" header alignStart />
             <GridCell width={settingWidth} label="Авто" accessibilityLabel="Автозначение" header />
             <GridCell width={settingWidth} label="Порог" header />
           </View>
           {rows.map(row => (
             <View key={row.item_key} style={{ flexDirection: 'row' }}>
+              <GridCell width={settingWidth} label={format(row.quantity_step)} onPress={() => setDialog({ kind: 'step', row })}
+                accessibilityLabel={`Шаг списания, ${row.name}, ${format(row.quantity_step)}`} />
               <GridCell width={nameWidth} label={row.name} subtitle={row.unit || row.category} alignStart
                 onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
               <GridCell width={settingWidth} label={format(row.default_quantity)} onPress={() => setDialog({ kind: 'rule', row })}
@@ -169,6 +172,7 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
   const existing = editor.kind === 'cell' ? editor.day?.entries[editor.row.item_key] : undefined;
   const [name, setName] = useState(editor.row.name);
   const [unit, setUnit] = useState(editor.row.unit);
+  const [step, setStep] = useState(editor.row.quantity_step.toString());
   const [auto, setAuto] = useState(editor.row.default_quantity?.toString() ?? '');
   const [threshold, setThreshold] = useState(editor.row.threshold?.toString() ?? '');
   const [quantity, setQuantity] = useState(existing?.quantity.toString() ?? '');
@@ -181,6 +185,15 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
     setBusy(true);
     setError('');
     try {
+      if (editor.kind === 'step') {
+        const { error } = await supabase.rpc('bm_writeoff_admin_step', {
+          p_location: locationId, p_key: editor.row.item_key, p_step: parseWriteoffStep(step),
+        });
+        if (error) throw error;
+        onSaved();
+        return;
+      }
+
       if (editor.kind === 'rule' && !name.trim()) throw new Error('Введите название позиции.');
       const result = editor.kind === 'rule' ? await supabase.rpc('bm_writeoff_admin_rule', {
         p_location: locationId, p_key: editor.row.item_key, p_name: name, p_unit: unit,
@@ -200,10 +213,14 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
 
   if (photo) return <WriteoffPhoto path={photo} onClose={() => setPhoto('')} />;
   return (
-    <WriteoffDialog title={editor.kind === 'cell' ? writeoffDateLabel(editor.date) : 'Настройки позиции'}
+    <WriteoffDialog title={editor.kind === 'cell' ? writeoffDateLabel(editor.date) : editor.kind === 'step' ? 'Шаг списания' : 'Настройки позиции'}
       onClose={() => { if (!busy) onClose(); }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
-        {editor.kind === 'rule' ? <>
+        {editor.kind === 'step' ? <>
+          <WriteoffText>{editor.row.name}{editor.row.unit ? ' · ' + editor.row.unit : ''}</WriteoffText>
+          <WriteoffInput accessibilityLabel="Шаг списания" value={step} onChangeText={setStep}
+            inputMode="decimal" selectTextOnFocus editable={!busy} />
+        </> : editor.kind === 'rule' ? <>
           <WriteoffText>Наименование</WriteoffText>
           <WriteoffInput accessibilityLabel="Наименование" value={name} onChangeText={setName} maxLength={250} editable={!busy} />
           <WriteoffText>Единица измерения</WriteoffText>
