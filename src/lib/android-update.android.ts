@@ -3,11 +3,20 @@ import { supabase } from '@/lib/supabase';
 import { updatesBlocked } from '@/lib/update-guard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance,
+  AndroidNotificationVisibility,
+  getExpoPushTokenAsync,
+  getPermissionsAsync,
+  requestPermissionsAsync,
+  setNotificationChannelAsync,
+  setNotificationHandler,
+} from 'expo-notifications';
 import * as Updates from 'expo-updates';
 import type { AvailableUpdate } from '@/lib/app-version';
 
 const KEY = 'bm:push-token';
+const STAFF_QUIET_CHANNEL = 'staff-announcements-quiet';
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -17,9 +26,10 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-Notifications.setNotificationHandler({
+setNotificationHandler({
   handleNotification: async (notification) => {
-    const type = notification.request.content.data?.type;
+    const data = notification.request.content.data;
+    const type = data?.type;
 
     const isAdminEvent =
       type === 'staff_notification' ||
@@ -29,7 +39,7 @@ Notifications.setNotificationHandler({
     return {
       shouldShowBanner: true,
       shouldShowList: true,
-      shouldPlaySound: isAdminEvent,
+      shouldPlaySound: isAdminEvent && data?.silent !== true,
       shouldSetBadge: false,
     };
   },
@@ -100,35 +110,35 @@ export async function installUpdate(): Promise<void> {
 
 export function registerPush(userId: string): Promise<string> {
   return serial(async () => {
-    await Notifications.setNotificationChannelAsync(
+    await setNotificationChannelAsync(
       'updates',
       {
         name: 'Обновления Bar Manager',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
       }
     );
 
-    await Notifications.setNotificationChannelAsync(
+    await setNotificationChannelAsync(
       'admin-events',
       {
         name: 'Рабочие уведомления Bar Manager',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
         sound: 'default',
         enableVibrate: true,
         vibrationPattern: [0, 250, 150, 250],
         enableLights: true,
         lightColor: '#C7A56B',
         lockscreenVisibility:
-          Notifications.AndroidNotificationVisibility.PRIVATE,
+          AndroidNotificationVisibility.PRIVATE,
       }
     );
 
     let permission =
-      await Notifications.getPermissionsAsync();
+      await getPermissionsAsync();
 
     if (!permission.granted && permission.canAskAgain) {
       permission =
-        await Notifications.requestPermissionsAsync();
+        await requestPermissionsAsync();
     }
 
     if (!permission.granted) {
@@ -144,7 +154,7 @@ export function registerPush(userId: string): Promise<string> {
     }
 
     const token = (
-      await Notifications.getExpoPushTokenAsync({
+      await getExpoPushTokenAsync({
         projectId,
       })
     ).data;
@@ -201,6 +211,26 @@ export function registerPush(userId: string): Promise<string> {
     }
 
     await AsyncStorage.setItem(KEY, token);
+
+    try {
+      const quietChannel = await setNotificationChannelAsync(
+        STAFF_QUIET_CHANNEL,
+        {
+          name: 'Тихие оповещения Bar Manager',
+          importance: AndroidImportance.LOW,
+          sound: null,
+          enableVibrate: false,
+          lockscreenVisibility: AndroidNotificationVisibility.PRIVATE,
+        },
+      );
+      const { error } = await supabase.rpc('bm_set_staff_quiet_push_ready', {
+        p_token: token,
+        p_ready: quietChannel !== null && quietChannel.sound === null && !quietChannel.enableVibrate,
+      });
+      if (error) throw error;
+    } catch (error) {
+      console.warn('Quiet notification channel:', error);
+    }
 
     return 'Уведомления подключены';
   });
