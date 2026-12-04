@@ -1,3 +1,4 @@
+import type { CatalogProduct } from './orders-api';
 import * as XLSX from 'xlsx';
 
 const headers = [
@@ -115,7 +116,7 @@ export function readIikoPrices(buffer: ArrayBuffer) {
 export type PriceImportLink = { source_key: string; product_id: string; supplier_id: string };
 export type PriceImportLast = { product_id: string; date: string; price: string };
 export type IikoSupplierAlias = { supplier_id: string; inn: string };
-type ProductPrice = { id: string; supplier_id: string | null; unit_price: string | null };
+type ProductPrice = Pick<CatalogProduct, 'id' | 'supplier_id' | 'unit_price' | 'price_check'>;
 
 export function iikoEligibleSource(
   line: ReceiptPrice,
@@ -163,14 +164,18 @@ export function previewIikoPrices(
       conflicts.push(id);
       continue;
     }
-    if (previous && date <= previous.date) {
+    const invoices = [...new Set(latest.flatMap(line => line.invoices))];
+    const fillsMissingInvoice = previous?.date === date && invoices.length > 0 &&
+      Number(product.unit_price) === Number(price) && product.price_check?.source === 'iiko' &&
+      product.price_check.receipt_date === date && product.price_check.invoices.length === 0;
+    if (previous && date <= previous.date && !fillsMissingInvoice) {
       if (date === previous.date) unchanged++;
       else older++;
       continue;
     }
     updates.push({
       product_id: id, supplier_id: product.supplier_id, expected_price: product.unit_price, price, date,
-      source_keys: latest.map((line) => line.key),
+      source_keys: latest.map((line) => line.key), invoices,
     });
   }
   return { updates, conflicts, unlinked, older, unchanged };
