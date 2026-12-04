@@ -40,7 +40,7 @@ for (const type of ['biff8', 'xlsx']) {
     assert.deepEqual(preview(parsed.prices).updates, [
       {
         product_id: 'p', supplier_id: 'supplier', expected_price: '150.00', price: '178.60',
-        date: '2026-12-02', source_keys: [parsed.prices[0].key],
+        date: '2026-12-02', source_keys: [parsed.prices[0].key], invoices: ['DX-42 · Ресторан B'],
       },
     ]);
   });
@@ -73,4 +73,17 @@ test('excludes a receipt from an unrelated supplier even when a product link is 
   assert.equal(iikoEligibleSource(parsed.prices[0], 'supplier', aliases), false);
   assert.equal(preview(parsed.prices).unlinked, 1);
   assert.deepEqual(preview(parsed.prices).updates, []);
+});
+
+
+test('can fill missing invoice provenance without changing an already accepted price', () => {
+  const { prices } = report([receipt('2026-12-02', 178.6)], 'xlsx');
+  const links = [{ source_key: prices[0].key, product_id: 'p', supplier_id: 'supplier' }];
+  const product = { id: 'p', supplier_id: 'supplier', unit_price: '178.60',
+    price_check: { source: 'iiko', receipt_date: '2026-12-02', invoices: [] } };
+  const last = [{ product_id: 'p', date: '2026-12-02', price: '178.60' }];
+  const result = previewIikoPrices(prices, links, [product], last, aliases);
+  assert.deepEqual(result.updates[0].invoices, ['DX-42 · Ресторан A']);
+  product.price_check.invoices = result.updates[0].invoices;
+  assert.equal(previewIikoPrices(prices, links, [product], last, aliases).updates.length, 0);
 });
