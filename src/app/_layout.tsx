@@ -130,6 +130,10 @@ function Routes() {
         <Stack.Screen name="admin/recipe-photos" />
       </Stack.Protected>
 
+      <Stack.Protected guard={!!session && !!staff && !offline}>
+        <Stack.Screen name="writeoffs" />
+      </Stack.Protected>
+
       <Stack.Protected guard={!!session && !!staff && !offline && canRead('transfers')}>
         <Stack.Screen name="transfers/index" />
         <Stack.Screen name="transfers/create" />

@@ -1,0 +1,194 @@
+import { supabase } from '@/lib/supabase';
+
+export type WriteoffLocation = { id: string; name: string };
+export type WriteoffCatalogItem = { code: string; name: string; unit: string; threshold: number | null };
+export type WriteoffThreshold = { threshold_key: string; name: string; unit: string; threshold: number | null };
+
+type ThresholdJoin = { shared: { threshold: number | null } | null };
+export type WriteoffRule = {
+  item_key: string;
+  name: string;
+  unit: string;
+  category: string;
+  sort_order: number;
+  is_active: boolean;
+  show_daily: boolean;
+  default_quantity: number | null;
+  threshold: number | null;
+};
+export type WriteoffEntry = {
+  name: string;
+  unit: string;
+  quantity: number;
+  comment: string;
+  photo: string | null;
+};
+export type WriteoffDay = {
+  work_date: string;
+  status: 'pending' | 'approved';
+  entries: Record<string, WriteoffEntry>;
+  revision: number;
+};
+export type WriteoffAlert = {
+  id: number;
+  location_id: string;
+  work_date: string;
+  kind: 'approval' | 'missing';
+};
+
+export const WRITE_OFF_PHOTOS = 'bar-writeoff-photos';
+
+const moscowDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function writeoffToday() {
+  return moscowDate.format(new Date());
+}
+
+export function changeWriteoffDate(isoDate: string, days: number) {
+  const date = new Date(isoDate + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function changeWriteoffMonth(month: string, months: number) {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 7);
+}
+
+export function writeoffMonthDays(month: string) {
+  const length = Number(changeWriteoffDate(changeWriteoffMonth(month, 1) + '-01', -1).slice(-2));
+  return Array.from({ length }, (_, i) => month + '-' + String(i + 1).padStart(2, '0'));
+}
+
+export function writeoffDateLabel(date: string) {
+  return date.split('-').reverse().join('.');
+}
+
+export function parseWriteoffQuantity(text: string) {
+  const value = text.trim().replace(',', '.');
+  if (value === '') return null;
+  if (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) > 1000000) {
+    throw new Error('Введите количество от 0 до 1 000 000.');
+  }
+  return Number(value);
+}
+
+export function writeoffError(error: unknown) {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message;
+  }
+  return 'Не удалось сохранить данные. Попробуйте ещё раз.';
+}
+
+export async function fetchWriteoffLocations() {
+  const { data, error } = await supabase.rpc('bm_writeoff_locations');
+  if (error) throw error;
+  return (data ?? []) as WriteoffLocation[];
+}
+
+export async function fetchWriteoffRules(locationId: string) {
+  const { data, error } = await supabase.from('bm_writeoff_rules')
+    .select('item_key,name,unit,category,sort_order,is_active,show_daily,default_quantity,shared:bm_writeoff_thresholds(threshold)')
+    .eq('location_id', locationId).order('sort_order').order('name').order('item_key')
+    .overrideTypes<(Omit<WriteoffRule, 'threshold'> & ThresholdJoin)[], { merge: false }>();
+  if (error) throw error;
+  return (data ?? [])
+    .map(({ shared, ...rule }) => ({ ...rule, threshold: shared?.threshold ?? null }));
+}
+
+export async function fetchWriteoffCatalog() {
+  const { data, error } = await supabase.from('bm_writeoff_catalog')
+    .select('code,name,unit,shared:bm_writeoff_thresholds(threshold)').order('name')
+    .overrideTypes<(Omit<WriteoffCatalogItem, 'threshold'> & ThresholdJoin)[], { merge: false }>();
+  if (error) throw error;
+  return (data ?? [])
+    .map(({ shared, ...item }) => ({ ...item, threshold: shared?.threshold ?? null }));
+}
+
+export async function fetchWriteoffThresholds() {
+  const { data, error } = await supabase.from('bm_writeoff_thresholds')
+    .select('threshold_key,name,unit,threshold').order('name');
+  if (error) throw error;
+  return (data ?? []) as WriteoffThreshold[];
+}
+
+export async function saveWriteoffThreshold(key: string, threshold: number | null) {
+  const { data, error } = await supabase.from('bm_writeoff_thresholds')
+    .update({ threshold }).eq('threshold_key', key)
+    .select('threshold_key,name,unit,threshold').single();
+  if (error) throw error;
+  return data as WriteoffThreshold;
+}
+
+const DAY_FIELDS = 'work_date,status,entries,revision';
+
+export async function fetchWriteoffDays(locationId: string, first: string, end: string) {
+  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
+    .eq('location_id', locationId).gte('work_date', first).lt('work_date', end).order('work_date');
+  if (error) throw error;
+  return (data ?? []) as WriteoffDay[];
+}
+
+export async function fetchPendingWriteoffs(locationId: string) {
+  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
+    .eq('location_id', locationId).eq('status', 'pending').order('work_date', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as WriteoffDay[];
+}
+
+export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
+  return {
+    item_key: 'c:' + item.code,
+    name: item.name, unit: item.unit, category: '', sort_order: 999,
+    is_active: true, show_daily: false, default_quantity: null, threshold: item.threshold,
+  };
+}
+
+export function isDailyWriteoffRule(rule: WriteoffRule) {
+  return rule.is_active && (rule.show_daily || rule.item_key.startsWith('t:') || rule.default_quantity !== null);
+}
+
+export async function addWriteoffRow(location: string, value: { code: string } | { name: string; unit: string }) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_add_row', {
+    p_location: location,
+    p_code: 'code' in value ? value.code : null,
+    p_name: 'name' in value ? value.name : null,
+    p_unit: 'unit' in value ? value.unit : null,
+  });
+  if (error) throw error;
+}
+
+export async function setWriteoffRowActive(location: string, key: string, active: boolean) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_row_active', {
+    p_location: location, p_key: key, p_active: active,
+  });
+  if (error) throw error;
+}
+
+export async function reorderWriteoffRows(location: string, expected: string[], order: string[]) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_row_order', {
+    p_location: location, p_expected: expected, p_order: order,
+  });
+  if (error) throw error;
+}
+
+export function writeoffReportRows(
+  rules: WriteoffRule[], days: WriteoffDay[], catalog: WriteoffCatalogItem[],
+) {
+  const byKey = new Map(catalog.map(item => ['c:' + item.code, item]));
+  const rows = new Map(rules.map(rule => [rule.item_key, rule]));
+  for (const day of days) {
+    for (const [key, entry] of Object.entries(day.entries)) {
+      if (!rows.has(key)) {
+        rows.set(key, {
+          ...catalogRule({ code: key.slice(2), name: entry.name, unit: entry.unit, threshold: byKey.get(key)?.threshold ?? null }),
+          item_key: key,
+        });
+      }
+    }
+  }
+  return [...rows.values()];
+}

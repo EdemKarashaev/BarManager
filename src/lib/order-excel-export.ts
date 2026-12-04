@@ -118,10 +118,11 @@ async function saveAndroidFile(
   );
 }
 
-async function shareBase64(
+export async function shareBase64(
   base64: string,
   filename: string,
-  mimeType: string
+  mimeType: string,
+  dialogTitle = 'Сохранить или отправить заказ'
 ) {
   if (Platform.OS === 'web') {
     const binary = atob(base64);
@@ -178,7 +179,7 @@ async function shareBase64(
 
   await Sharing.shareAsync(uri, {
     mimeType,
-    dialogTitle: 'Сохранить или отправить заказ'
+    dialogTitle
   });
 }
 
