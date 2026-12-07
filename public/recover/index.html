@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="bm-build-version" content="BM_BUILD_VERSION_PLACEHOLDER">
+  <title>Восстановление Bar Manager</title>
+  <style>
+    body { margin: 0; background: #080809; color: #eee; font: 1rem system-ui, sans-serif; }
+    main { max-width: 30rem; margin: 12vh auto 0; padding: 1.5rem; line-height: 1.5; }
+    button { font: inherit; padding: .6rem 1rem; border: 0; border-radius: .4rem; background: #e3c28e; color: #080809; }
+    a { color: #e3c28e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Восстановление Bar Manager</h1>
+    <p>Загрузим веб-приложение заново. Вход и сохранённые данные останутся.</p>
+    <button id="recover" type="button" disabled>Восстановить запуск</button>
+    <p id="status" role="status"></p>
+    <a href="/">Назад в Bar Manager</a>
+  </main>
+  <script>
+    const button = document.getElementById('recover');
+    const status = document.getElementById('status');
+    button.disabled = false;
+    button.addEventListener('click', async () => {
+      if (!navigator.onLine) {
+        status.textContent = 'Для восстановления подключитесь к интернету.';
+        return;
+      }
+      button.disabled = true;
+      status.textContent = 'Обновляем файлы приложения…';
+      try {
+        if ('serviceWorker' in navigator) {
+          const registration = await navigator.serviceWorker.getRegistration('/');
+          const worker = registration && (registration.active || registration.waiting || registration.installing);
+          if (worker && worker.scriptURL === new URL('/sw.js', location.origin).href) {
+            await registration.unregister();
+          }
+        }
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.filter(key => key.startsWith('bar-manager-shell-')).map(key => caches.delete(key)));
+        }
+        location.replace('/?restored=' + Date.now());
+      } catch {
+        status.textContent = 'Не удалось обновить файлы. Попробуйте ещё раз.';
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

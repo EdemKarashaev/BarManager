@@ -72,6 +72,36 @@ if (!indexHtml.includes('BM_BUILD_VERSION_PLACEHOLDER')) {
   writeFileSync(indexPath, indexHtml);
 }
 
+// Keep recovery available even if the Expo entry script never loads.
+const rootElement = '<div id="root"></div>';
+if (!indexHtml.includes(rootElement)) throw new Error('Expo root element not found');
+indexHtml = indexHtml.replace(rootElement, `${rootElement}
+  <style>
+    #bm-startup-help { box-sizing: border-box; max-width: 32rem; margin: 15vh auto 0;
+      padding: 1.5rem; color: #eee; font: 1rem system-ui, sans-serif; line-height: 1.5; }
+    #bm-startup-help a { color: #e3c28e; }
+    #root:not(:empty) ~ #bm-startup-help { display: none; }
+  </style>
+  <main id="bm-startup-help" hidden>
+    <h1>Bar Manager</h1>
+    <p>Приложение не загрузилось. Проверьте подключение и восстановите запуск.</p>
+    <a href="/recover/index.html">Восстановить запуск</a>
+  </main>
+  <script>
+    const showStartupHelp = () => {
+      document.getElementById('bm-startup-help').hidden = false;
+    };
+    window.addEventListener('error', event => {
+      const script = event.target;
+      if (script instanceof HTMLScriptElement && script.src.includes('/_expo/static/')) {
+        showStartupHelp();
+      }
+    }, true);
+    setTimeout(showStartupHelp, 12000);
+  </script>
+`);
+writeFileSync(indexPath, indexHtml);
+
 // Give direct visits to the home screen and write-offs a concrete HTML entry on Layero.
 for (const route of ['home', 'writeoffs']) {
   mkdirSync(`dist/${route}`, { recursive: true });

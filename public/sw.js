@@ -84,15 +84,20 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/assets/') ||
     SHELL_FILES.includes(url.pathname)
   ) {
+    const isScript = request.destination === 'script' || url.pathname.startsWith('/_expo/static/js/');
+    const isUsable = response => response.ok && (!isScript ||
+      /(?:java|ecma)script/i.test(response.headers.get('content-type') || ''));
     event.respondWith(
-      caches.match(request).then(async cached => {
-        if (cached) return cached;
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached = await cache.match(request);
+        if (cached && isUsable(cached)) return cached;
 
-        const response = await fetch(request);
+        const response = await fetch(request, cached ? { cache: 'reload' } : {});
 
-        if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
+        if (isUsable(response)) {
           await cache.put(request, response.clone());
+        } else if (isScript && response.ok) {
+          return new Response('Не удалось загрузить файл приложения.', { status: 502 });
         }
 
         return response;
