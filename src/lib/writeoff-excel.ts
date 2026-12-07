@@ -16,7 +16,7 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
     ]);
     const used = new Set(days.flatMap(day => Object.keys(day.entries)));
-    const rows = writeoffReportRows(rules, days, catalog).filter(row => row.is_active || used.has(row.item_key));
+    const rows = writeoffReportRows(rules, days, catalog).filter(row => !row.is_hidden && (row.is_active || used.has(row.item_key)));
     return { location, days, rows };
   }));
 
@@ -51,8 +51,9 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
     for (const day of days) {
       for (const [key, entry] of Object.entries(day.entries)) {
         const row = rowByKey.get(key);
+        if (!row) continue;
         details.push([
-          location.name, writeoffDateLabel(day.work_date), row?.name ?? entry.name, row?.unit ?? entry.unit,
+          location.name, writeoffDateLabel(day.work_date), row.name, row.unit,
           entry.quantity, day.status === 'approved' ? 'Подтверждено' : 'На проверке',
           entry.comment, entry.photo ? 'Прикреплено в Bar Manager' : '',
         ]);

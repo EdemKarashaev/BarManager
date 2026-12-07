@@ -18,6 +18,7 @@ export type WriteoffRule = {
   category: string;
   sort_order: number;
   is_active: boolean;
+  is_hidden: boolean;
   show_daily: boolean;
 } & WriteoffSettings;
 export type WriteoffEntry = {
@@ -101,7 +102,7 @@ export async function fetchWriteoffLocations() {
 
 export async function fetchWriteoffRules(locationId: string) {
   const { data, error } = await supabase.from('bm_writeoff_rules')
-    .select('item_key,name,unit,category,sort_order,is_active,show_daily,shared:bm_writeoff_thresholds(default_quantity,threshold,quantity_step)')
+    .select('item_key,name,unit,category,sort_order,is_active,is_hidden,show_daily,shared:bm_writeoff_thresholds(default_quantity,threshold,quantity_step)')
     .eq('location_id', locationId).order('sort_order').order('name').order('item_key')
     .overrideTypes<(Omit<WriteoffRule, keyof WriteoffSettings> & SettingsJoin)[], { merge: false }>();
   if (error) throw error;
@@ -109,7 +110,12 @@ export async function fetchWriteoffRules(locationId: string) {
     .map(({ shared, ...rule }) => ({ ...rule, ...(shared ?? DEFAULT_WRITE_OFF_SETTINGS) }));
 }
 
-export async function fetchWriteoffCatalog() {
+export async function fetchWriteoffCatalog(locationId?: string) {
+  if (locationId) {
+    const { data, error } = await supabase.rpc('bm_writeoff_catalog_at', { p_location: locationId });
+    if (error) throw error;
+    return (data ?? []) as WriteoffCatalogItem[];
+  }
   const { data, error } = await supabase.from('bm_writeoff_catalog')
     .select('code,name,unit,shared:bm_writeoff_thresholds(default_quantity,threshold,quantity_step)').order('name')
     .overrideTypes<(Omit<WriteoffCatalogItem, keyof WriteoffSettings> & SettingsJoin)[], { merge: false }>();
@@ -133,33 +139,40 @@ export async function saveSharedWriteoffSettings(key: string, settings: Partial<
   return data as SharedWriteoffSettings;
 }
 
-const DAY_FIELDS = 'work_date,status,entries,revision';
-
-export async function fetchWriteoffDays(locationId: string, first: string, end: string) {
-  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
-    .eq('location_id', locationId).gte('work_date', first).lt('work_date', end).order('work_date');
+async function readWriteoffDays(locationId: string, first: string | null, end: string | null, pending: boolean) {
+  const { data, error } = await supabase.rpc('bm_writeoff_read_days', {
+    p_location: locationId, p_first: first, p_end: end, p_pending: pending,
+  });
   if (error) throw error;
   return (data ?? []) as WriteoffDay[];
 }
 
-export async function fetchPendingWriteoffs(locationId: string) {
-  const { data, error } = await supabase.from('bm_writeoff_days').select(DAY_FIELDS)
-    .eq('location_id', locationId).eq('status', 'pending').order('work_date', { ascending: false });
+export function fetchWriteoffDays(locationId: string, first: string, end: string) {
+  return readWriteoffDays(locationId, first, end, false);
+}
+
+export function fetchPendingWriteoffs(locationId: string) {
+  return readWriteoffDays(locationId, null, null, true);
+}
+
+export async function setWriteoffRowHidden(location: string, key: string, hidden: boolean) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_row_hidden', {
+    p_location: location, p_key: key, p_hidden: hidden,
+  });
   if (error) throw error;
-  return (data ?? []) as WriteoffDay[];
 }
 
 export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
   return {
     item_key: 'c:' + item.code,
     name: item.name, unit: item.unit, category: '', sort_order: 999,
-    is_active: true, show_daily: false,
+    is_active: true, is_hidden: false, show_daily: false,
     default_quantity: item.default_quantity, threshold: item.threshold, quantity_step: item.quantity_step,
   };
 }
 
 export function isDailyWriteoffRule(rule: WriteoffRule) {
-  return rule.is_active && (rule.show_daily || rule.item_key.startsWith('t:') || rule.default_quantity !== null);
+  return rule.is_active && !rule.is_hidden && (rule.show_daily || rule.item_key.startsWith('t:') || rule.default_quantity !== null);
 }
 
 export async function addWriteoffRow(location: string, value: { code: string } | { name: string; unit: string }) {

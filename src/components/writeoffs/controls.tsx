@@ -83,8 +83,8 @@ export function WriteoffDialog({ title, onClose, children }: {
   );
 }
 
-export function WriteoffCatalog({ onClose, onSelect, excluded }: {
-  onClose: () => void; onSelect: (item: WriteoffCatalogItem) => void; excluded: Set<string>;
+export function WriteoffCatalog({ onClose, onSelect, excluded, locationId }: {
+  onClose: () => void; onSelect: (item: WriteoffCatalogItem) => void; excluded: Set<string>; locationId?: string;
 }) {
   const { colors } = useAppTheme();
   const [query, setQuery] = useState('');
@@ -93,13 +93,13 @@ export function WriteoffCatalog({ onClose, onSelect, excluded }: {
 
   useEffect(() => {
     let active = true;
-    void fetchWriteoffCatalog().then(data => {
+    void fetchWriteoffCatalog(locationId).then(data => {
       if (active) setItems(data);
     }, reason => {
       if (active) setError(writeoffError(reason));
     });
     return () => { active = false; };
-  }, []);
+  }, [locationId]);
 
   const needle = query.trim().toLocaleLowerCase('ru');
   const matched = (items ?? []).filter(item =>

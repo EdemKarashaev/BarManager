@@ -124,7 +124,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
     void Promise.all([
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
       senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-      admin || senior ? fetchWriteoffCatalog() : Promise.resolve([]),
+      admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
     ]).then(([rules, days, pending, products]) => {
       if (active) {
         setError('');
@@ -139,7 +139,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
   }, [admin, focused, month, today, location.id, senior, version]);
 
   const day = records?.days.find(item => item.work_date === date) ?? records?.pending.find(item => item.work_date === date);
-  const canEdit = senior && !!day && date >= yesterday && date <= today;
+  const canEdit = senior && !!day && date.startsWith(today.slice(0, 7)) && date <= today;
   const canSubmit = date <= today && (date >= twoDaysAgo || (senior && date.startsWith(today.slice(0, 7))));
   const canShowForm = (!day && canSubmit) || (editing && canEdit);
   return (

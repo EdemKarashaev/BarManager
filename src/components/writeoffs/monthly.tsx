@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { supabase } from '@/lib/supabase';
 import { exportAllWriteoffs } from '@/lib/writeoff-excel';
 import {
-  changeWriteoffMonth, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
+  changeWriteoffMonth, parseWriteoffQuantity, setWriteoffRowHidden, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
   writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
@@ -26,14 +26,32 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
   const [manageRows, setManageRows] = useState(false);
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [visibility, setVisibility] = useState<Record<string, boolean>>({});
+  const [toggling, setToggling] = useState<string | null>(null);
   const [error, setError] = useState('');
   const today = writeoffToday();
   const dates = writeoffMonthDays(month);
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);
   const rows = allRows.filter(row => row.is_active && row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+  const checkboxWidth = 40;
   const nameWidth = width < 500 ? 122 : 254;
   const selectedDay = byDate.get(review);
+
+  async function toggleHidden(row: WriteoffRule) {
+    const key = row.item_key;
+    const hidden = !(visibility[key] ?? row.is_hidden);
+    setToggling(key);
+    setError('');
+    try {
+      await setWriteoffRowHidden(location.id, key, hidden);
+      setVisibility(current => ({ ...current, [key]: hidden }));
+    } catch (reason) {
+      setError(writeoffError(reason));
+    } finally {
+      setToggling(null);
+    }
+  }
 
   async function download() {
     setExporting(true);
@@ -55,25 +73,45 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
           {new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))}
         </Text>
         <WriteoffButton title="Месяц ›" disabled={month >= today.slice(0, 7)} onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
-        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting} onPress={() => void download()} />
+        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting || !!toggling} onPress={() => void download()} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
         <WriteoffButton title="Управление строками" onPress={() => setManageRows(true)} />
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
-      <WriteoffText muted>Нажмите на ячейку, чтобы изменить её. Даты с заявками на проверке отмечены точкой.</WriteoffText>
+      <WriteoffText muted>Галочка «Нет» скрывает позицию в этом ресторане и исключает её из Excel. Заявки на проверке отмечены точкой.</WriteoffText>
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}>
         <View style={{ zIndex: 1, borderRightWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row' }}>
+            <GridCell width={checkboxWidth} label="Нет" accessibilityLabel="Нет в ресторане" header />
             <GridCell width={nameWidth} label="Позиция" header alignStart />
           </View>
-          {rows.map(row => (
-            <View key={row.item_key} style={{ flexDirection: 'row' }}>
-              <GridCell width={nameWidth} label={row.name} subtitle={row.unit || row.category} alignStart
-                onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
-            </View>
-          ))}
+          {rows.map(row => {
+            const hidden = visibility[row.item_key] ?? row.is_hidden;
+            return (
+              <View key={row.item_key} style={{ flexDirection: 'row' }}>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`Нет в ресторане, ${row.name}`}
+                  accessibilityState={{ checked: hidden, disabled: !!toggling || exporting }}
+                  aria-checked={hidden}
+                  disabled={!!toggling || exporting}
+                  onPress={() => void toggleHidden(row)}
+                  style={{
+                    width: checkboxWidth, height: ROW_HEIGHT, borderRightWidth: 1, borderBottomWidth: 1,
+                    borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ color: hidden ? colors.accent : colors.muted, fontSize: 20 }}>
+                    {hidden ? '☑' : '☐'}
+                  </Text>
+                </Pressable>
+                <GridCell width={nameWidth} label={row.name} subtitle={hidden ? 'Нет в ресторане' : row.unit || row.category} alignStart
+                  onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
+              </View>
+            );
+          })}
         </View>
         <ScrollView horizontal directionalLockEnabled style={{ flex: 1, minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row' }}>
           {dates.map(date => {

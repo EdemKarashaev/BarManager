@@ -206,7 +206,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
       {catalogOpen && (
-        <WriteoffCatalog excluded={new Set([
+        <WriteoffCatalog locationId={locationId} excluded={new Set([
           ...dailyRows.map(rule => rule.item_key),
           ...rules.filter(rule => !rule.is_active).map(rule => rule.item_key),
         ])} onClose={() => setCatalogOpen(false)}
@@ -250,7 +250,7 @@ export function DailyWriteoffReview({ day, locationId, canApprove, onSaved }: {
   return (
     <View style={{ gap: 8 }}>
       <WriteoffText>{writeoffDateLabel(day.work_date)} · {day.status === 'approved' ? 'Подтверждено' : 'Ожидает подтверждения'}</WriteoffText>
-      {!entries.length && <WriteoffText muted>Списаний не было</WriteoffText>}
+      {!entries.length && <WriteoffText muted>В отчёте нет позиций</WriteoffText>}
       {entries.map(([key, entry]) => (
         <View key={key} style={{ padding: 10, gap: 5, borderColor: colors.border, borderBottomWidth: 1 }}>
           <WriteoffText>{entry.name} · {entry.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 12 })} {entry.unit}</WriteoffText>
