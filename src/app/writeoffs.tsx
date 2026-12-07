@@ -7,8 +7,8 @@ import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/d
 import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
 import { usePermissions } from '@/lib/permissions';
 import {
-  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffDays, fetchWriteoffLocations,
-  fetchWriteoffRules, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffToday,
+  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchSharedWriteoffRows, fetchWriteoffDays, fetchWriteoffLocations,
+  fetchWriteoffRules, type WriteoffDay, type WriteoffLocation, type WriteoffRule, type WriteoffSharedRow, writeoffDateLabel, writeoffError, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -67,7 +67,7 @@ export default function WriteoffsScreen() {
               ))}
             </View>
           ) : <WriteoffText>{location.name}</WriteoffText>}
-          <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location}
+          <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location} locations={locations} showSettings={location.id === locations[0]?.id}
             admin={!!staff?.isAdmin} senior={staff?.roleId === 1} userId={session.user.id}
             initialDate={location.id === requestedLocation ? requestedDate : undefined} />
         </>}
@@ -76,8 +76,8 @@ export default function WriteoffsScreen() {
   );
 }
 
-function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
-  location: WriteoffLocation; initialDate?: string; admin: boolean; senior: boolean; userId: string;
+function WriteoffWorkspace({ location, locations, showSettings, initialDate, admin, senior, userId }: {
+  location: WriteoffLocation; locations: WriteoffLocation[]; showSettings: boolean; initialDate?: string; admin: boolean; senior: boolean; userId: string;
 }) {
   const { colors } = useAppTheme();
   const today = writeoffToday();
@@ -85,7 +85,7 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
   const twoDaysAgo = changeWriteoffDate(today, -2);
   const [date, setDate] = useState(initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today);
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; version: number } | null>(null);
+  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; sharedRows: WriteoffSharedRow[]; version: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -103,10 +103,11 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
     void Promise.all([
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
       senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-    ]).then(([rules, days, pending]) => {
+      admin && showSettings ? fetchSharedWriteoffRows() : Promise.resolve([]),
+    ]).then(([rules, days, pending, sharedRows]) => {
       if (active) {
         setError('');
-        setRecords({ rules, days, pending, version });
+        setRecords({ rules, days, pending, sharedRows, version });
       }
     }, reason => {
       if (active) setError(writeoffError(reason));
@@ -114,7 +115,7 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [admin, focused, month, today, location.id, senior, version]);
+  }, [admin, focused, month, today, location.id, senior, showSettings, version]);
 
   const day = records?.days.find(item => item.work_date === date) ?? records?.pending.find(item => item.work_date === date);
   return (
@@ -133,7 +134,8 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
       {loading || !records ? (
         loading ? <ActivityIndicator color={colors.accent} /> : null
       ) : admin ? (
-        <MonthlyWriteoffs key={month} location={location} month={month} days={records.days} rules={records.rules}
+        <MonthlyWriteoffs key={month} location={location} locations={locations} showSettings={showSettings}
+          month={month} days={records.days} rules={records.rules} sharedRows={records.sharedRows}
           onMonth={value => { setLoading(true); setMonth(value); }} onSaved={reload} />
       ) : <>
         {records.pending.length > 0 && (
