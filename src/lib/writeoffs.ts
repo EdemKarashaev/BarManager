@@ -2,16 +2,26 @@ import { decimalUnits } from '@/lib/order-rules';
 import { supabase } from '@/lib/supabase';
 
 export type WriteoffLocation = { id: string; name: string };
-export type WriteoffCatalogItem = { code: string; name: string; unit: string };
-export type WriteoffRule = {
+export type WriteoffSettings = {
+  quantity_step: number;
+  default_quantity: number | null;
+  threshold: number | null;
+};
+export type WriteoffSharedRow = WriteoffSettings & { threshold_key: string; name: string; unit: string };
+export type WriteoffCatalogItem = {
+  code: string;
+  name: string;
+  unit: string;
+  threshold_key?: string;
+  settings?: WriteoffSettings | null;
+};
+export type WriteoffRule = WriteoffSettings & {
   item_key: string;
   name: string;
   unit: string;
   category: string;
   sort_order: number;
-  default_quantity: number | null;
-  quantity_step: number;
-  threshold: number | null;
+  threshold_key: string | null;
 };
 export type WriteoffEntry = {
   name: string;
@@ -118,10 +128,16 @@ export async function fetchWriteoffLocations() {
 
 export async function fetchWriteoffRules(locationId: string) {
   const { data, error } = await supabase.from('bm_writeoff_rules')
-    .select('item_key,name,unit,category,sort_order,default_quantity,threshold,quantity_step')
+    .select('item_key,name,unit,category,sort_order,default_quantity,threshold,quantity_step,threshold_key')
     .eq('location_id', locationId).order('sort_order').order('name');
   if (error) throw error;
   return (data ?? []) as WriteoffRule[];
+}
+
+export async function fetchSharedWriteoffRows() {
+  const { data, error } = await supabase.rpc('bm_writeoff_shared_rows');
+  if (error) throw error;
+  return (data ?? []) as WriteoffSharedRow[];
 }
 
 const DAY_FIELDS = 'work_date,status,entries,revision';
@@ -144,7 +160,10 @@ export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
   return {
     item_key: 'c:' + item.code,
     name: item.name, unit: item.unit, category: '', sort_order: 999,
-    default_quantity: null, threshold: null, quantity_step: 1,
+    threshold_key: item.threshold_key ?? null,
+    default_quantity: item.settings?.default_quantity ?? null,
+    threshold: item.settings?.threshold ?? null,
+    quantity_step: item.settings?.quantity_step ?? 1,
   };
 }
 

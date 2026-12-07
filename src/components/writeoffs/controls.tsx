@@ -95,9 +95,9 @@ export function WriteoffCatalog({ onClose, onSelect, excluded }: {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const result = await supabase.from('bm_writeoff_catalog').select('code,name,unit').order('name');
+      const result = await supabase.from('bm_writeoff_catalog').select('code,name,unit,threshold_key,settings:bm_writeoff_thresholds(quantity_step,default_quantity,threshold)').order('name');
       if (active) {
-        setItems((result.data ?? []) as WriteoffCatalogItem[]);
+        setItems((result.data ?? []) as unknown as WriteoffCatalogItem[]);
         if (result.error) setError(writeoffError(result.error));
       }
     })();
