@@ -27,6 +27,32 @@ self.addEventListener('activate', event => {
   );
 });
 
+self.addEventListener('push', event => {
+  let data;
+  try {
+    data = event.data?.json();
+  } catch {
+    data = undefined;
+  }
+  event.waitUntil(self.registration.showNotification('Bar Manager', {
+    body: typeof data?.body === 'string' ? data.body : 'У вас новое уведомление.',
+    icon: '/icons/icon-192.png',
+    silent: data?.silent !== false,
+    data: { path: data?.path === '/writeoffs' ? '/writeoffs' : '/home' },
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const path = event.notification.data?.path === '/writeoffs' ? '/writeoffs' : '/home';
+  const url = new URL(path, self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {
+    const existing = clients.find(client => client.url === url);
+    if (existing) return existing.focus();
+    return self.clients.openWindow(url);
+  }));
+});
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);

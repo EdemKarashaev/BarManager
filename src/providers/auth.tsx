@@ -10,6 +10,7 @@ import {
   clearOfflineProfile,
 } from '@/lib/offline-profile';
 import { unregisterPush } from '@/lib/android-update';
+import { disableWebPush } from '@/lib/web-push';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -167,6 +168,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     if (Platform.OS === 'android') {
       await unregisterPush().catch(() => {});
+    }
+    if (Platform.OS === 'web' && userId) {
+      await disableWebPush().catch(() => {});
     }
     const { error } = await supabase.auth.signOut({ scope: 'local' });
     if (error) throw error;

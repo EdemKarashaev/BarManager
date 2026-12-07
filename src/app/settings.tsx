@@ -1,4 +1,5 @@
 import { StaffAnnouncementSettings } from '@/components/staff-announcement-settings';
+import { WebPushSettings } from '@/components/web-push-settings';
 import { usePermissions } from '@/lib/permissions';
 import { useAuth } from '@/providers/auth';
 import { PrintSettings } from '@/components/print-settings';
@@ -10,7 +11,7 @@ import { ChangePassword } from "@/components/change-password";
 import Constants from 'expo-constants';
 import { APP_VERSION } from '@/lib/app-version';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function SettingsScreen() {
@@ -50,6 +51,9 @@ export default function SettingsScreen() {
         <ThemeSelector />
         <ChangePassword />
         <UpdateSettings />
+        {Platform.OS === 'web' && session && staff && !offline && (
+          <WebPushSettings key={session.user.id} />
+        )}
         {session && staff?.isAdmin && ready && canManage('staff') && !offline && (
           <StaffAnnouncementSettings key={session.user.id} />
         )}
