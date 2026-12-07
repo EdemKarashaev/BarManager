@@ -1,10 +1,16 @@
 import { supabase } from '@/lib/supabase';
 
 export type WriteoffLocation = { id: string; name: string };
-export type WriteoffCatalogItem = { code: string; name: string; unit: string; threshold: number | null };
-export type WriteoffThreshold = { threshold_key: string; name: string; unit: string; threshold: number | null };
+export type WriteoffSettings = {
+  default_quantity: number | null;
+  threshold: number | null;
+  quantity_step: number;
+};
+export type WriteoffCatalogItem = { code: string; name: string; unit: string } & WriteoffSettings;
+export type SharedWriteoffSettings = { threshold_key: string; name: string; unit: string } & WriteoffSettings;
 
-type ThresholdJoin = { shared: { threshold: number | null } | null };
+const DEFAULT_WRITE_OFF_SETTINGS: WriteoffSettings = { default_quantity: null, threshold: null, quantity_step: 1 };
+type SettingsJoin = { shared: WriteoffSettings | null };
 export type WriteoffRule = {
   item_key: string;
   name: string;
@@ -13,9 +19,7 @@ export type WriteoffRule = {
   sort_order: number;
   is_active: boolean;
   show_daily: boolean;
-  default_quantity: number | null;
-  threshold: number | null;
-};
+} & WriteoffSettings;
 export type WriteoffEntry = {
   name: string;
   unit: string;
@@ -76,6 +80,12 @@ export function parseWriteoffQuantity(text: string) {
   return Number(value);
 }
 
+export function adjustWriteoffQuantity(text: string, delta: number) {
+  const value = parseWriteoffQuantity(text) ?? 0;
+  const quantity = Math.min(1000000, Math.max(0, value + delta));
+  return quantity.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 15 });
+}
+
 export function writeoffError(error: unknown) {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
     return error.message;
@@ -91,36 +101,36 @@ export async function fetchWriteoffLocations() {
 
 export async function fetchWriteoffRules(locationId: string) {
   const { data, error } = await supabase.from('bm_writeoff_rules')
-    .select('item_key,name,unit,category,sort_order,is_active,show_daily,default_quantity,shared:bm_writeoff_thresholds(threshold)')
+    .select('item_key,name,unit,category,sort_order,is_active,show_daily,shared:bm_writeoff_thresholds(default_quantity,threshold,quantity_step)')
     .eq('location_id', locationId).order('sort_order').order('name').order('item_key')
-    .overrideTypes<(Omit<WriteoffRule, 'threshold'> & ThresholdJoin)[], { merge: false }>();
+    .overrideTypes<(Omit<WriteoffRule, keyof WriteoffSettings> & SettingsJoin)[], { merge: false }>();
   if (error) throw error;
   return (data ?? [])
-    .map(({ shared, ...rule }) => ({ ...rule, threshold: shared?.threshold ?? null }));
+    .map(({ shared, ...rule }) => ({ ...rule, ...(shared ?? DEFAULT_WRITE_OFF_SETTINGS) }));
 }
 
 export async function fetchWriteoffCatalog() {
   const { data, error } = await supabase.from('bm_writeoff_catalog')
-    .select('code,name,unit,shared:bm_writeoff_thresholds(threshold)').order('name')
-    .overrideTypes<(Omit<WriteoffCatalogItem, 'threshold'> & ThresholdJoin)[], { merge: false }>();
+    .select('code,name,unit,shared:bm_writeoff_thresholds(default_quantity,threshold,quantity_step)').order('name')
+    .overrideTypes<(Omit<WriteoffCatalogItem, keyof WriteoffSettings> & SettingsJoin)[], { merge: false }>();
   if (error) throw error;
   return (data ?? [])
-    .map(({ shared, ...item }) => ({ ...item, threshold: shared?.threshold ?? null }));
+    .map(({ shared, ...item }) => ({ ...item, ...(shared ?? DEFAULT_WRITE_OFF_SETTINGS) }));
 }
 
-export async function fetchWriteoffThresholds() {
+export async function fetchSharedWriteoffSettings() {
   const { data, error } = await supabase.from('bm_writeoff_thresholds')
-    .select('threshold_key,name,unit,threshold').order('name');
+    .select('threshold_key,name,unit,threshold,default_quantity,quantity_step').order('name');
   if (error) throw error;
-  return (data ?? []) as WriteoffThreshold[];
+  return (data ?? []) as SharedWriteoffSettings[];
 }
 
-export async function saveWriteoffThreshold(key: string, threshold: number | null) {
+export async function saveSharedWriteoffSettings(key: string, settings: Partial<WriteoffSettings>) {
   const { data, error } = await supabase.from('bm_writeoff_thresholds')
-    .update({ threshold }).eq('threshold_key', key)
-    .select('threshold_key,name,unit,threshold').single();
+    .update(settings).eq('threshold_key', key)
+    .select('threshold_key,name,unit,threshold,default_quantity,quantity_step').single();
   if (error) throw error;
-  return data as WriteoffThreshold;
+  return data as SharedWriteoffSettings;
 }
 
 const DAY_FIELDS = 'work_date,status,entries,revision';
@@ -143,7 +153,8 @@ export function catalogRule(item: WriteoffCatalogItem): WriteoffRule {
   return {
     item_key: 'c:' + item.code,
     name: item.name, unit: item.unit, category: '', sort_order: 999,
-    is_active: true, show_daily: false, default_quantity: null, threshold: item.threshold,
+    is_active: true, show_daily: false,
+    default_quantity: item.default_quantity, threshold: item.threshold, quantity_step: item.quantity_step,
   };
 }
 
@@ -184,7 +195,10 @@ export function writeoffReportRows(
     for (const [key, entry] of Object.entries(day.entries)) {
       if (!rows.has(key)) {
         rows.set(key, {
-          ...catalogRule({ code: key.slice(2), name: entry.name, unit: entry.unit, threshold: byKey.get(key)?.threshold ?? null }),
+          ...catalogRule({
+            ...(byKey.get(key) ?? DEFAULT_WRITE_OFF_SETTINGS),
+            code: key.slice(2), name: entry.name, unit: entry.unit,
+          }),
           item_key: key,
         });
       }

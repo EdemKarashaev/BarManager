@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
-import { exportWriteoffs } from '@/lib/writeoff-excel';
+import { exportAllWriteoffs } from '@/lib/writeoff-excel';
 import {
   changeWriteoffMonth, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
   writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
@@ -15,8 +15,8 @@ type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'cell'; row: Writeof
 const DATE_WIDTH = 72;
 const ROW_HEIGHT = 53;
 
-export function MonthlyWriteoffs({ location, month, days, rules, products, onMonth, onSaved }: {
-  location: WriteoffLocation; month: string; days: WriteoffDay[]; rules: WriteoffRule[]; products: WriteoffCatalogItem[];
+export function MonthlyWriteoffs({ location, locations, month, days, rules, products, onMonth, onSaved }: {
+  location: WriteoffLocation; locations: WriteoffLocation[]; month: string; days: WriteoffDay[]; rules: WriteoffRule[]; products: WriteoffCatalogItem[];
   onMonth: (month: string) => void; onSaved: () => void;
 }) {
   const { colors, mode } = useAppTheme();
@@ -33,15 +33,13 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
   const allRows = writeoffReportRows(rules, days, products);
   const rows = allRows.filter(row => row.is_active && row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
   const nameWidth = width < 500 ? 122 : 254;
-  const settingWidth = width < 500 ? 44 : 72;
   const selectedDay = byDate.get(review);
 
   async function download() {
     setExporting(true);
     setError('');
     try {
-      const used = new Set(days.flatMap(day => Object.keys(day.entries)));
-      await exportWriteoffs(location.name, month, allRows.filter(row => row.is_active || used.has(row.item_key)), days);
+      await exportAllWriteoffs(locations, month, products);
     } catch (reason) {
       setError(writeoffError(reason));
     } finally {
@@ -57,7 +55,7 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
           {new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))}
         </Text>
         <WriteoffButton title="Месяц ›" disabled={month >= today.slice(0, 7)} onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
-        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать Excel'} primary disabled={exporting} onPress={() => void download()} />
+        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting} onPress={() => void download()} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
@@ -69,14 +67,11 @@ export function MonthlyWriteoffs({ location, month, days, rules, products, onMon
         <View style={{ zIndex: 1, borderRightWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row' }}>
             <GridCell width={nameWidth} label="Позиция" header alignStart />
-            <GridCell width={settingWidth} label="Авто" accessibilityLabel="Автозначение" header />
           </View>
           {rows.map(row => (
             <View key={row.item_key} style={{ flexDirection: 'row' }}>
               <GridCell width={nameWidth} label={row.name} subtitle={row.unit || row.category} alignStart
                 onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
-              <GridCell width={settingWidth} label={format(row.default_quantity)} onPress={() => setDialog({ kind: 'rule', row })}
-                accessibilityLabel={`Автозначение, ${row.name}, ${format(row.default_quantity)}`} />
             </View>
           ))}
         </View>
@@ -168,7 +163,6 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
   const existing = editor.kind === 'cell' ? editor.day?.entries[editor.row.item_key] : undefined;
   const [name, setName] = useState(editor.row.name);
   const [unit, setUnit] = useState(editor.row.unit);
-  const [auto, setAuto] = useState(editor.row.default_quantity?.toString() ?? '');
   const [quantity, setQuantity] = useState(existing?.quantity.toString() ?? '');
   const [comment, setComment] = useState(existing?.comment ?? '');
   const [photo, setPhoto] = useState('');
@@ -182,7 +176,7 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
       if (editor.kind === 'rule' && !name.trim()) throw new Error('Введите название позиции.');
       const result = editor.kind === 'rule' ? await supabase.rpc('bm_writeoff_admin_rule', {
         p_location: locationId, p_key: editor.row.item_key, p_name: name, p_unit: unit,
-        p_default: parseWriteoffQuantity(auto), p_threshold: null,
+        p_default: null, p_threshold: null,
       }) : await supabase.rpc('bm_writeoff_admin_cell', {
         p_location: locationId, p_date: editor.date, p_revision: editor.day?.revision ?? 0,
         p_key: editor.row.item_key, p_quantity: parseWriteoffQuantity(quantity), p_comment: comment,
@@ -206,9 +200,6 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
           <WriteoffInput accessibilityLabel="Наименование" value={name} onChangeText={setName} maxLength={250} editable={!busy} />
           <WriteoffText>Единица измерения</WriteoffText>
           <WriteoffInput accessibilityLabel="Единица измерения" value={unit} onChangeText={setUnit} maxLength={30} editable={!busy} />
-          <WriteoffText>Автозначение на каждый день</WriteoffText>
-          <WriteoffInput accessibilityLabel="Автозначение на каждый день" value={auto} onChangeText={setAuto}
-            inputMode="decimal" placeholder="Пусто" editable={!busy} />
         </> : <>
           <WriteoffText>{editor.row.name} {editor.row.unit ? '· ' + editor.row.unit : ''}</WriteoffText>
           <WriteoffInput accessibilityLabel="Количество" value={quantity} onChangeText={setQuantity}

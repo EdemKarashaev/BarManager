@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WriteoffButton, WriteoffDialog, WriteoffText } from '@/components/writeoffs/controls';
 import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/daily';
 import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
-import { SharedWriteoffThresholds } from '@/components/writeoffs/thresholds';
+import { WriteoffSettingsTable } from '@/components/writeoffs/settings';
 import { usePermissions } from '@/lib/permissions';
 import {
   changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffLocations,
@@ -21,7 +21,7 @@ export default function WriteoffsScreen() {
   const { location: requestedLocation, date: requestedDate } = useLocalSearchParams<{ location?: string; date?: string }>();
   const [locations, setLocations] = useState<WriteoffLocation[] | null>(null);
   const [locationId, setLocationId] = useState('');
-  const [showThresholds, setShowThresholds] = useState(true);
+  const [showSettings, setShowSettings] = useState(true);
   const admin = !!staff?.isAdmin;
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -63,11 +63,11 @@ export default function WriteoffsScreen() {
         ) : locations === null ? <ActivityIndicator color={colors.accent} /> : <>
           {admin && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              <WriteoffButton title="Общие пороги" selected={showThresholds} onPress={() => setShowThresholds(true)} />
-              <WriteoffButton title="По ресторанам" selected={!showThresholds} onPress={() => setShowThresholds(false)} />
+              <WriteoffButton title="Общие настройки" selected={showSettings} onPress={() => setShowSettings(true)} />
+              <WriteoffButton title="По ресторанам" selected={!showSettings} onPress={() => setShowSettings(false)} />
             </View>
           )}
-          {admin && showThresholds ? <SharedWriteoffThresholds /> : !location ? (
+          {admin && showSettings ? <WriteoffSettingsTable /> : !location ? (
             <WriteoffText muted>За вашей учётной записью ещё не закреплён ресторан.</WriteoffText>
           ) : <>
             {locations.length > 1 ? (
@@ -77,7 +77,7 @@ export default function WriteoffsScreen() {
                 ))}
               </View>
             ) : <WriteoffText>{location.name}</WriteoffText>}
-            <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location}
+            <WriteoffWorkspace key={location.id + ':' + (requestedDate ?? '')} location={location} locations={locations}
               admin={admin} senior={staff?.roleId === 1} userId={session.user.id}
               initialDate={location.id === requestedLocation ? requestedDate : undefined} />
           </>}
@@ -87,8 +87,8 @@ export default function WriteoffsScreen() {
   );
 }
 
-function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
-  location: WriteoffLocation; initialDate?: string; admin: boolean; senior: boolean; userId: string;
+function WriteoffWorkspace({ location, locations, initialDate, admin, senior, userId }: {
+  location: WriteoffLocation; locations: WriteoffLocation[]; initialDate?: string; admin: boolean; senior: boolean; userId: string;
 }) {
   const { colors } = useAppTheme();
   const today = writeoffToday();
@@ -159,7 +159,7 @@ function WriteoffWorkspace({ location, initialDate, admin, senior, userId }: {
       {loading || !records ? (
         loading ? <ActivityIndicator color={colors.accent} /> : null
       ) : admin ? (
-        <MonthlyWriteoffs key={month} location={location} month={month} days={records.days} rules={records.rules} products={records.products}
+        <MonthlyWriteoffs key={month} location={location} locations={locations} month={month} days={records.days} rules={records.rules} products={records.products}
           onMonth={value => { setLoading(true); setMonth(value); }} onSaved={reload} />
       ) : <>
         {records.pending.length > 0 && (

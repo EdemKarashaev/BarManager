@@ -3,7 +3,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { pickWriteoffPhoto, uploadWriteoffPhoto } from '@/lib/writeoff-photo';
 import {
-  catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
+  adjustWriteoffQuantity, catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffCatalog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -31,7 +31,10 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
       const rule = rules.find(item => item.item_key === key);
       const product = products.find(item => key === 'c:' + item.code);
       return [rule ?? {
-        ...catalogRule({ code: key.slice(2), name: value.name, unit: value.unit, threshold: product?.threshold ?? null }),
+        ...catalogRule({
+          code: key.slice(2), name: value.name, unit: value.unit, threshold: product?.threshold ?? null,
+          default_quantity: product?.default_quantity ?? null, quantity_step: product?.quantity_step ?? 1,
+        }),
         item_key: key,
       }];
     }));
@@ -44,6 +47,17 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
 
   function update(key: string, patch: Partial<Draft>) {
     setDraft(current => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...patch } }));
+  }
+
+  function adjust(key: string, delta: number) {
+    setDraft(current => {
+      const value = current[key] ?? EMPTY;
+      try {
+        return { ...current, [key]: { ...value, quantity: adjustWriteoffQuantity(value.quantity, delta) } };
+      } catch {
+        return current;
+      }
+    });
   }
 
   async function attach(key: string) {
@@ -130,12 +144,20 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
                   <WriteoffText>{rule.name}</WriteoffText>
                   {rule.unit ? <WriteoffText muted>{rule.unit}</WriteoffText> : null}
                 </View>
-                <WriteoffInput
-                  accessibilityLabel={`Количество, ${rule.name}`}
-                  editable={!busy} inputMode="decimal" selectTextOnFocus placeholder="—"
-                  value={value.quantity} onChangeText={quantity => update(key, { quantity })}
-                  invalid={exceeded} style={{ width: 84, textAlign: 'right' }}
-                />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <WriteoffButton title="−" accessibilityLabel={`Уменьшить количество, ${rule.name}`}
+                    disabled={busy || Number(value.quantity.replace(',', '.')) === 0}
+                    onPress={() => adjust(key, -rule.quantity_step)} />
+                  <WriteoffInput
+                    accessibilityLabel={`Количество, ${rule.name}`}
+                    editable={!busy} inputMode="decimal" selectTextOnFocus placeholder="—"
+                    value={value.quantity} onChangeText={quantity => update(key, { quantity })}
+                    invalid={exceeded} style={{ width: width < 430 ? 62 : 84, textAlign: 'right' }}
+                  />
+                  <WriteoffButton title="+" accessibilityLabel={`Увеличить количество, ${rule.name}`}
+                    disabled={busy || Number(value.quantity.replace(',', '.')) >= 1000000}
+                    onPress={() => adjust(key, rule.quantity_step)} />
+                </View>
                 {width >= 740 && showEvidence && (
                   <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                     editable={!busy} value={value.comment} style={{ flex: 1 }}
