@@ -1,6 +1,6 @@
 
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 
 const version = randomUUID();
 const builtAt = new Date().toISOString();
@@ -72,6 +72,11 @@ if (!indexHtml.includes('BM_BUILD_VERSION_PLACEHOLDER')) {
   writeFileSync(indexPath, indexHtml);
 }
 
+// Give direct visits to the home screen and write-offs a concrete HTML entry on Layero.
+for (const route of ['home', 'writeoffs']) {
+  mkdirSync(`dist/${route}`, { recursive: true });
+  writeFileSync(`dist/${route}/index.html`, indexHtml);
+}
 stampHtml('dist');
 
 const offlineFiles = new Set(['/']);

@@ -40,6 +40,10 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
+        .then(response => {
+          if (response.status < 500) return response;
+          throw new Error(`Navigation returned ${response.status}`);
+        })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
           const path = url.pathname.replace(/\/$/, '') || '/';
