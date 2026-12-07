@@ -30,7 +30,9 @@ export type WriteoffEntry = {
 };
 export type WriteoffDay = {
   work_date: string;
-  status: 'pending' | 'approved';
+  status: 'pending' | 'approved' | 'draft';
+  can_return: boolean;
+  can_continue: boolean;
   entries: Record<string, WriteoffEntry>;
   revision: number;
 };
@@ -131,7 +133,7 @@ export async function fetchSharedWriteoffSettings() {
   return (data ?? []) as SharedWriteoffSettings[];
 }
 
-export async function saveSharedWriteoffSettings(key: string, settings: Partial<WriteoffSettings>) {
+export async function saveSharedWriteoffSettings(key: string, settings: Partial<WriteoffSettings & { name: string }>) {
   const { data, error } = await supabase.from('bm_writeoff_thresholds')
     .update(settings).eq('threshold_key', key)
     .select('threshold_key,name,unit,threshold,default_quantity,quantity_step').single();
@@ -153,6 +155,19 @@ export function fetchWriteoffDays(locationId: string, first: string, end: string
 
 export function fetchPendingWriteoffs(locationId: string) {
   return readWriteoffDays(locationId, null, null, true);
+}
+
+export function writeoffStatusLabel(status: WriteoffDay['status']) {
+  if (status === 'approved') return 'Подтверждено';
+  if (status === 'draft') return 'На доработке';
+  return 'На проверке';
+}
+
+export async function returnWriteoff(location: string, day: WriteoffDay) {
+  const { error } = await supabase.rpc('bm_writeoff_return', {
+    p_location: location, p_date: day.work_date, p_revision: day.revision,
+  });
+  if (error) throw error;
 }
 
 export async function setWriteoffRowHidden(location: string, key: string, hidden: boolean) {

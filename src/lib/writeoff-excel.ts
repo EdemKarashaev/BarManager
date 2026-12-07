@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { shareBase64 } from '@/lib/order-excel-export';
 import {
   changeWriteoffMonth, fetchWriteoffDays, fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffLocation,
-  writeoffDateLabel, writeoffMonthDays, writeoffReportRows,
+  writeoffDateLabel, writeoffMonthDays, writeoffReportRows, writeoffStatusLabel,
 } from '@/lib/writeoffs';
 
 export async function exportAllWriteoffs(locations: WriteoffLocation[], month: string, catalog: WriteoffCatalogItem[]) {
@@ -31,7 +31,7 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
       [location.name, month],
       ['Статус', '', '', ...dates.map(date => {
         const status = byDate.get(date)?.status;
-        return status === 'approved' ? 'Подтверждено' : status === 'pending' ? 'На проверке' : '';
+        return status ? writeoffStatusLabel(status) : '';
       })],
       ['Позиция', 'Ед.', 'Раздел', ...dates.map(writeoffDateLabel), 'Итого подтверждено'],
       ...rows.map(row => [
@@ -54,7 +54,7 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
         if (!row) continue;
         details.push([
           location.name, writeoffDateLabel(day.work_date), row.name, row.unit,
-          entry.quantity, day.status === 'approved' ? 'Подтверждено' : 'На проверке',
+          entry.quantity, writeoffStatusLabel(day.status),
           entry.comment, entry.photo ? 'Прикреплено в Bar Manager' : '',
         ]);
       }

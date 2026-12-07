@@ -21,7 +21,7 @@ export function WriteoffSettingsTable() {
   const { colors } = useAppTheme();
   const [rows, setRows] = useState<SharedWriteoffSettings[] | null>(null);
   const [query, setQuery] = useState('');
-  const [editor, setEditor] = useState<{ row: SharedWriteoffSettings; field: SettingField } | null>(null);
+  const [editor, setEditor] = useState<{ row: SharedWriteoffSettings; field?: SettingField } | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -42,7 +42,7 @@ export function WriteoffSettingsTable() {
 
   return (
     <View style={{ gap: 10 }}>
-      <WriteoffText muted>Шаг, автоподстановка и порог действуют во всех ресторанах.</WriteoffText>
+      <WriteoffText muted>Наименование, шаг, автоподстановка и порог действуют во всех ресторанах.</WriteoffText>
       <WriteoffInput accessibilityLabel="Поиск по общим настройкам" placeholder="Поиск по названию" value={query} onChangeText={setQuery} />
       {error ? (
         <View style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -77,11 +77,16 @@ export function WriteoffSettingsTable() {
                   </Pressable>
                 );
               })}
-                <View style={{ flex: 1, paddingVertical: 8, paddingRight: 10 }}>
-                  <WriteoffText>{row.name}</WriteoffText>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Изменить общее наименование, ${row.name}`}
+                  onPress={() => { setFeedback(''); setEditor({ row }); }}
+                  style={({ pressed }) => ({
+                    flex: 1, paddingVertical: 8, paddingRight: 10,
+                    backgroundColor: pressed ? colors.surface : colors.background,
+                  })}>
+                  <Text style={{ color: colors.accent, fontWeight: '600' }}>{row.name}</Text>
                   {!!row.unit && <WriteoffText muted>{row.unit}</WriteoffText>}
                   {feedback === row.threshold_key && <WriteoffText muted>Сохранено для всех ресторанов</WriteoffText>}
-                </View>
+                </Pressable>
             </View>
           ))}
         </View>
@@ -98,9 +103,11 @@ export function WriteoffSettingsTable() {
 }
 
 function SettingsEditor({ row, field, onClose, onSaved }: {
-  row: SharedWriteoffSettings; field: SettingField; onClose: () => void; onSaved: (row: SharedWriteoffSettings) => void;
+  row: SharedWriteoffSettings; field?: SettingField; onClose: () => void; onSaved: (row: SharedWriteoffSettings) => void;
 }) {
-  const [value, setValue] = useState(row[field.key]?.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 15 }) ?? '');
+  const [value, setValue] = useState(field
+    ? row[field.key]?.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 15 }) ?? ''
+    : row.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -108,6 +115,12 @@ function SettingsEditor({ row, field, onClose, onSaved }: {
     setSaving(true);
     setError('');
     try {
+      if (!field) {
+        const name = value.trim();
+        if (!name) throw new Error('Введите наименование позиции.');
+        onSaved(await saveSharedWriteoffSettings(row.threshold_key, { name }));
+        return;
+      }
       const amount = parseWriteoffQuantity(value);
       if (field.key === 'quantity_step' && (amount === null || amount <= 0)) throw new Error('Шаг должен быть больше нуля.');
       onSaved(await saveSharedWriteoffSettings(row.threshold_key, { [field.key]: amount }));
@@ -120,9 +133,10 @@ function SettingsEditor({ row, field, onClose, onSaved }: {
 
   return (
     <WriteoffDialog title={row.name} onClose={() => { if (!saving) onClose(); }}>
-      <WriteoffInput accessibilityLabel={field.label} placeholder="Пусто" inputMode="decimal"
-        value={value} onChangeText={setValue} editable={!saving} />
-      <WriteoffText muted>{field.description}</WriteoffText>
+      <WriteoffInput accessibilityLabel={field?.label ?? 'Общее наименование'}
+        placeholder={field ? 'Пусто' : 'Наименование'} inputMode={field ? 'decimal' : 'text'}
+        maxLength={field ? undefined : 250} value={value} onChangeText={setValue} editable={!saving} />
+      <WriteoffText muted>{field?.description ?? 'Новое название появится во всех ресторанах.'}</WriteoffText>
       {!!error && <WriteoffText alert>{error}</WriteoffText>}
       <WriteoffButton title={saving ? 'Сохранение…' : 'Сохранить'} primary disabled={saving} onPress={() => void save()} />
     </WriteoffDialog>

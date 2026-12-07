@@ -3,7 +3,7 @@ import { Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { pickWriteoffPhoto, uploadWriteoffPhoto } from '@/lib/writeoff-photo';
 import {
-  adjustWriteoffQuantity, catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError,
+  adjustWriteoffQuantity, catalogRule, isDailyWriteoffRule, parseWriteoffQuantity, type WriteoffCatalogItem, type WriteoffDay, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffStatusLabel,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffCatalog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -199,7 +199,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
         <WriteoffButton title="+ Добавить позицию" disabled={busy} onPress={() => setCatalogOpen(true)} />
         {onCancel && <WriteoffButton title="Отменить правку" disabled={busy || picking} onPress={onCancel} />}
         <WriteoffButton
-          title={busy ? 'Сохранение…' : existing ? 'Сохранить изменения'
+          title={busy ? 'Сохранение…' : existing?.status === 'draft' ? 'Отправить повторно' : existing ? 'Сохранить изменения'
             : hasValues ? senior ? 'Подтвердить списание' : 'Отправить старшему' : 'Списаний не было'}
           primary disabled={busy || picking} onPress={() => void submit(!hasValues)}
         />
@@ -222,8 +222,8 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
   );
 }
 
-export function DailyWriteoffReview({ day, locationId, canApprove, onSaved }: {
-  day: WriteoffDay; locationId: string; canApprove: boolean; onSaved: () => void;
+export function DailyWriteoffReview({ day, rules, locationId, canApprove, onSaved }: {
+  day: WriteoffDay; rules: WriteoffRule[]; locationId: string; canApprove: boolean; onSaved: () => void;
 }) {
   const { colors } = useAppTheme();
   const [photo, setPhoto] = useState('');
@@ -249,19 +249,22 @@ export function DailyWriteoffReview({ day, locationId, canApprove, onSaved }: {
 
   return (
     <View style={{ gap: 8 }}>
-      <WriteoffText>{writeoffDateLabel(day.work_date)} · {day.status === 'approved' ? 'Подтверждено' : 'Ожидает подтверждения'}</WriteoffText>
+      <WriteoffText>{writeoffDateLabel(day.work_date)} · {writeoffStatusLabel(day.status)}</WriteoffText>
       {!entries.length && <WriteoffText muted>В отчёте нет позиций</WriteoffText>}
-      {entries.map(([key, entry]) => (
-        <View key={key} style={{ padding: 10, gap: 5, borderColor: colors.border, borderBottomWidth: 1 }}>
-          <WriteoffText>{entry.name} · {entry.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 12 })} {entry.unit}</WriteoffText>
-          {!!entry.comment && <WriteoffText muted>{entry.comment}</WriteoffText>}
-          {!!entry.photo && (
-            <View style={{ alignSelf: 'flex-start' }}>
-              <WriteoffButton title="Открыть фото" onPress={() => setPhoto(entry.photo ?? '')} />
-            </View>
-          )}
-        </View>
-      ))}
+      {entries.map(([key, entry]) => {
+        const rule = rules.find(item => item.item_key === key);
+        return (
+          <View key={key} style={{ padding: 10, gap: 5, borderColor: colors.border, borderBottomWidth: 1 }}>
+            <WriteoffText>{rule?.name ?? entry.name} · {entry.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 12 })} {rule?.unit ?? entry.unit}</WriteoffText>
+            {!!entry.comment && <WriteoffText muted>{entry.comment}</WriteoffText>}
+            {!!entry.photo && (
+              <View style={{ alignSelf: 'flex-start' }}>
+                <WriteoffButton title="Открыть фото" onPress={() => setPhoto(entry.photo ?? '')} />
+              </View>
+            )}
+          </View>
+        );
+      })}
       {canApprove && day.status === 'pending' && (
         <View style={{ alignSelf: 'flex-start' }}>
           <WriteoffButton title={busy ? 'Подтверждение…' : 'Подтвердить списание'} primary disabled={busy} onPress={() => void approve()} />

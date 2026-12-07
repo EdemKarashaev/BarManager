@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { exportAllWriteoffs } from '@/lib/writeoff-excel';
 import {
   changeWriteoffMonth, parseWriteoffQuantity, setWriteoffRowHidden, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
-  writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffToday,
+  writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffStatusLabel, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffDialog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -80,7 +80,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
         <WriteoffButton title="Управление строками" onPress={() => setManageRows(true)} />
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
-      <WriteoffText muted>Галочка «Нет» скрывает позицию в этом ресторане и исключает её из Excel. Заявки на проверке отмечены точкой.</WriteoffText>
+      <WriteoffText muted>Галочка «Нет» скрывает позицию в этом ресторане и исключает её из Excel. Заявки на проверке отмечены точкой, на доработке — кружком.</WriteoffText>
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}>
         <View style={{ zIndex: 1, borderRightWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row' }}>
@@ -117,10 +117,11 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
           {dates.map(date => {
             const day = byDate.get(date);
             const pending = day?.status === 'pending';
+            const draft = day?.status === 'draft';
             return (
               <View key={date} style={date === today ? { backgroundColor: mode === 'light' ? '#fff6ec' : '#2c211c' } : undefined}>
-                <GridCell width={DATE_WIDTH} header label={date.slice(-2) + (pending ? ' •' : '')}
-                  accessibilityLabel={`${writeoffDateLabel(date)}${pending ? ', на проверке' : day ? ', подтверждено' : ''}`}
+                <GridCell width={DATE_WIDTH} header label={date.slice(-2) + (pending ? ' •' : draft ? ' ◦' : '')}
+                  accessibilityLabel={`${writeoffDateLabel(date)}${day ? ', ' + writeoffStatusLabel(day.status).toLowerCase() : ''}`}
                   onPress={day ? () => setReview(date) : undefined} />
                 {rows.map(row => {
                   const entry = day?.entries[row.item_key];
@@ -155,7 +156,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
       {selectedDay && (
         <WriteoffDialog title="Списание за день" onClose={() => setReview('')}>
           <ScrollView>
-            <DailyWriteoffReview day={selectedDay} locationId={location.id} canApprove
+            <DailyWriteoffReview day={selectedDay} rules={rules} locationId={location.id} canApprove
               onSaved={() => { setReview(''); onSaved(); }} />
           </ScrollView>
         </WriteoffDialog>
