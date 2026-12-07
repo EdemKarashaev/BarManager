@@ -141,6 +141,11 @@ export async function saveSharedWriteoffSettings(key: string, settings: Partial<
   return data as SharedWriteoffSettings;
 }
 
+export async function deleteSharedWriteoffProduct(key: string) {
+  const { error } = await supabase.rpc('bm_writeoff_admin_delete_product', { p_key: key });
+  if (error) throw error;
+}
+
 async function readWriteoffDays(locationId: string, first: string | null, end: string | null, pending: boolean) {
   const { data, error } = await supabase.rpc('bm_writeoff_read_days', {
     p_location: locationId, p_first: first, p_end: end, p_pending: pending,

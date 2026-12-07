@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import {
-  fetchSharedWriteoffSettings, parseWriteoffQuantity, saveSharedWriteoffSettings, type SharedWriteoffSettings,
+  deleteSharedWriteoffProduct, fetchSharedWriteoffSettings, parseWriteoffQuantity, saveSharedWriteoffSettings, type SharedWriteoffSettings,
   type WriteoffSettings, writeoffError,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
@@ -23,6 +23,7 @@ export function WriteoffSettingsTable() {
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<{ row: SharedWriteoffSettings; field?: SettingField } | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [deleting, setDeleting] = useState<SharedWriteoffSettings | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
 
@@ -58,6 +59,7 @@ export function WriteoffSettingsTable() {
               <Text key={field.key} style={{ width: cellWidth, textAlign: 'center', color: colors.text, fontWeight: '700' }}>{field.label}</Text>
             ))}
             <Text style={{ flex: 1, color: colors.text, fontWeight: '700' }}>Наименование</Text>
+            <View style={{ width: 40 }} />
           </View>
           {visible.map(row => (
             <View key={row.threshold_key} style={{
@@ -87,9 +89,24 @@ export function WriteoffSettingsTable() {
                   {!!row.unit && <WriteoffText muted>{row.unit}</WriteoffText>}
                   {feedback === row.threshold_key && <WriteoffText muted>Сохранено для всех ресторанов</WriteoffText>}
                 </Pressable>
+                <Pressable accessibilityRole="button"
+                  accessibilityLabel={`Удалить во всех ресторанах, ${row.name}`}
+                  onPress={() => setDeleting(row)}
+                  style={({ pressed }) => ({
+                    width: 40, minHeight: 44, alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center',
+                    backgroundColor: pressed ? colors.surface : colors.background,
+                  })}>
+                  <Text style={{ color: colors.muted, fontSize: 20 }}>×</Text>
+                </Pressable>
             </View>
           ))}
         </View>
+      )}
+      {deleting && (
+        <DeleteProductDialog row={deleting} onClose={() => setDeleting(null)} onDeleted={() => {
+          setRows(current => current?.filter(row => row.threshold_key !== deleting.threshold_key) ?? null);
+          setDeleting(null);
+        }} />
       )}
       {editor && (
         <SettingsEditor row={editor.row} field={editor.field} onClose={() => setEditor(null)} onSaved={saved => {
@@ -139,6 +156,37 @@ function SettingsEditor({ row, field, onClose, onSaved }: {
       <WriteoffText muted>{field?.description ?? 'Новое название появится во всех ресторанах.'}</WriteoffText>
       {!!error && <WriteoffText alert>{error}</WriteoffText>}
       <WriteoffButton title={saving ? 'Сохранение…' : 'Сохранить'} primary disabled={saving} onPress={() => void save()} />
+    </WriteoffDialog>
+  );
+}
+
+
+function DeleteProductDialog({ row, onClose, onDeleted }: {
+  row: SharedWriteoffSettings; onClose: () => void; onDeleted: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function remove() {
+    setSaving(true);
+    setError('');
+    try {
+      await deleteSharedWriteoffProduct(row.threshold_key);
+      onDeleted();
+    } catch (reason) {
+      setError(writeoffError(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <WriteoffDialog title="Удалить позицию во всех ресторанах?" onClose={() => { if (!saving) onClose(); }}>
+      <WriteoffText>{row.name}</WriteoffText>
+      <WriteoffText muted>Позиция исчезнет из таблиц, форм и Excel. Внесённые данные сохранятся в базе.</WriteoffText>
+      {!!error && <WriteoffText alert>{error}</WriteoffText>}
+      <WriteoffButton title={saving ? 'Удаление…' : 'Удалить во всех ресторанах'} primary disabled={saving}
+        onPress={() => void remove()} />
     </WriteoffDialog>
   );
 }
