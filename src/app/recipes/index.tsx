@@ -6,7 +6,7 @@ import { RecipeExport } from '@/components/recipe-export';
 import { RecipeSectionControls } from '@/components/recipe-section-controls';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar, Badges, Message, getThemepalette, getThemeui } from '@/components/recipe-ui';
 import { recipeError } from '@/lib/recipes';
@@ -241,13 +241,8 @@ export default function RecipesScreen() {
     )}
   </>;
 
-  return <SafeAreaView style={ui.screen}>
-      <FlatList data={loading || error ? [] : shown} keyExtractor={r => String(r.id)} keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}
-        style={{ flex: 1 }}
-        ListHeaderComponent={header}
-        refreshing={syncing && !loading} onRefresh={() => setRevision(v => v+1)}
-        ListEmptyComponent={loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /><Text style={ui.body}>Загружаем ТТК…</Text></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v + 1)} /> : <Message text={recipes.length ? 'По вашему запросу ничего не найдено.' : 'Доступных ТТК пока нет. Проверьте импорт данных и роль сотрудника.'} action={recipes.length ? 'Сбросить фильтры' : 'Обновить'} onPress={recipes.length ? reset : () => setRevision(v => v+1)} />}
-        renderItem={({ item }) => <View style={{
+  const renderRecipe = ({ item }: { item: Recipe }) => (
+    <View style={{
           flexDirection: 'row',
           alignItems: 'center',
           marginHorizontal: 14,
@@ -267,7 +262,39 @@ export default function RecipesScreen() {
           disabled={syncing || loading}
           onChanged={() => setRevision(v => v + 1)}
         />}
-        </View>} />
+        </View>
+  );
+
+  const emptyContent = loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /><Text style={ui.body}>Загружаем ТТК…</Text></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v + 1)} /> : <Message text={recipes.length ? 'По вашему запросу ничего не найдено.' : 'Доступных ТТК пока нет. Проверьте импорт данных и роль сотрудника.'} action={recipes.length ? 'Сбросить фильтры' : 'Обновить'} onPress={recipes.length ? reset : () => setRevision(v => v+1)} />;
+
+  if (Platform.OS === 'web') {
+    return (
+      <SafeAreaView style={[ui.screen, { minHeight: 0 }]}>
+        <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={s.list}
+          keyboardShouldPersistTaps="handled"
+        >
+          {header}
+          {loading || error || shown.length === 0
+            ? emptyContent
+            : shown.map(item => (
+                <View key={String(item.id)}>
+                  {renderRecipe({ item })}
+                </View>
+              ))}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  return <SafeAreaView style={ui.screen}>
+      <FlatList data={loading || error ? [] : shown} keyExtractor={r => String(r.id)} keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}
+        style={{ flex: 1 }}
+        ListHeaderComponent={header}
+        refreshing={syncing && !loading} onRefresh={() => setRevision(v => v+1)}
+        ListEmptyComponent={emptyContent}
+        renderItem={renderRecipe} />
   </SafeAreaView>;
 }
 const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
