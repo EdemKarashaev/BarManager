@@ -40,11 +40,6 @@ import {
 import type { StorageNorm } from '@/lib/storage-rules';
 
 import {
-  ordersRpc,
-  type OrderContext,
-} from '@/lib/orders-api';
-
-import {
   createLabelDraft,
   toggleLabelIngredient,
   labelProductName,
@@ -94,7 +89,7 @@ export default function LabelsScreen() {
     () => norms.filter(n => !hiddenNorms.includes(n.id)),
     [norms, hiddenNorms]
   );
-  const [context, setContext] = useState<OrderContext | null>(null);
+  const [context, setContext] = useState<PrintContext | null>(null);
 
   const [hiddenSections, setHiddenSections] =
     useState<string[]>([]);
@@ -209,7 +204,7 @@ export default function LabelsScreen() {
     Promise.all([
       fetchRecipes(controller.signal),
       fetchStorageNorms(supabase, controller.signal),
-      ordersRpc<OrderContext>('bm_orders_context'),
+      fetchPrintContext(),
       supabase
         .from('label_hidden_sections')
         .select('section_name')
