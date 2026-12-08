@@ -1,7 +1,17 @@
 export type RecipeStatus = 'active' | 'coming_soon' | 'phasing_out';
-export type Ingredient = { id: number; name: string | null; prep_recipe_id: number | null };
+export type IngredientAlcohol = {
+  abv: number;
+  density_g_ml: number | null;
+};
+
+export type Ingredient = {
+  id: number;
+  name: string | null;
+  prep_recipe_id: number | null;
+  alcohol?: IngredientAlcohol | null;
+};
 export type RecipeItem = { id: number; quantity: number | null; unit: string | null; notes: string | null; sort_order: number; ingredient: Ingredient | null };
-export type Variant = { id: number; name: string; yield_amount: number | null; yield_unit: string | null; sort_order: number; items: RecipeItem[] };
+export type Variant = { id: number; name: string; yield_amount: number | null; batch_yield_ml?: number | null; yield_unit: string | null; sort_order: number; items: RecipeItem[] };
 
 export type Recipe = {
   id: number;

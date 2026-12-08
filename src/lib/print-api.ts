@@ -19,6 +19,7 @@ export type PrintLabelData = {
   name: string;
   composition: string;
   yieldText: string;
+  alcoholStrength?: string;
   temperature: string;
   conditions: string;
   shelfLife: string;

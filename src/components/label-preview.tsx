@@ -4,6 +4,7 @@ export type LabelPreviewData = {
   name: string;
   composition: string;
   yieldText: string;
+  alcoholStrength?: string;
   temperature: string;
   conditions: string;
   shelfLife: string;
@@ -44,6 +45,13 @@ export function LabelPreview({
           <Text style={s.bold}>Выход порции: </Text>
           {data.yieldText || '—'}
         </Text>
+
+        {!!data.alcoholStrength && (
+          <Text style={s.text}>
+            <Text style={s.bold}>Крепость: </Text>
+            {data.alcoholStrength}
+          </Text>
+        )}
 
         <Text style={s.text}>
           <Text style={s.bold}>Температура: </Text>

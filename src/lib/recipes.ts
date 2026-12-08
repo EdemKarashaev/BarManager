@@ -2,9 +2,14 @@ import { supabase } from './supabase';
 import type { Recipe, RecipeStep } from './recipe-model';
 const columns = `source_sheet,id,name,description,status,admin_only,archived_at,revision,recipe_type,serving_notes,preparation_method,
  category:categories(name),
- variants:recipe_variants(id,name,yield_amount,yield_unit,sort_order,
+ variants:recipe_variants(id,name,yield_amount,yield_unit,batch_yield_ml,sort_order,
  items:recipe_items(id,quantity,unit,notes,sort_order,
- ingredient:ingredients(id,name,prep_recipe_id)))`;
+ ingredient:ingredients(
+    id,name,prep_recipe_id,
+    alcohol:ingredient_alcohol_strength(
+      abv,density_g_ml
+    )
+  )))`;
 function ordered(recipe: Recipe): Recipe {
   return { ...recipe, variants: (recipe.variants || []).map(v => ({ ...v, items: [...(v.items || [])].sort((a,b) => a.sort_order-b.sort_order || a.id-b.id) })).sort((a,b) => a.sort_order-b.sort_order || a.id-b.id) };
 }

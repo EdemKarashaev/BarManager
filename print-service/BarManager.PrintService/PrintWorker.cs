@@ -5,7 +5,7 @@ namespace BarManager.PrintService;
 
 internal static class PrintWorker
 {
-    public static void Run(DeviceConfig config)
+    public static void Run(DeviceConfig config, bool background = false)
     {
         var credentials = DeviceCredentials.Load()
             ?? throw new InvalidOperationException(
@@ -32,7 +32,7 @@ internal static class PrintWorker
             cancellation.Cancel();
         };
 
-        Console.CancelKeyPress += handler;
+        if (!background) Console.CancelKeyPress += handler;
 
         try
         {
@@ -40,7 +40,8 @@ internal static class PrintWorker
                 config,
                 credentials,
                 stopEvent,
-                cancellation.Token
+                cancellation.Token,
+                background
             ).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException)
@@ -50,7 +51,7 @@ internal static class PrintWorker
         }
         finally
         {
-            Console.CancelKeyPress -= handler;
+            if (!background) Console.CancelKeyPress -= handler;
         }
     }
 
@@ -58,7 +59,8 @@ internal static class PrintWorker
         DeviceConfig config,
         DeviceCredentials credentials,
         EventWaitHandle stopEvent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool background)
     {
         var client = new SupabaseClient(
             ServerConfig.Url,
@@ -69,6 +71,9 @@ internal static class PrintWorker
             credentials);
 
         var heartbeat = Stopwatch.StartNew();
+
+        using var updates = new UpdateMonitor(
+            background, cancellationToken);
 
         bool connected = false;
         int retrySeconds = 3;
@@ -122,6 +127,8 @@ internal static class PrintWorker
 
                 if (stopEvent.WaitOne(0))
                     break;
+
+                updates.Tick();
 
                 var job = await queue.ClaimAsync(
                     cancellationToken);

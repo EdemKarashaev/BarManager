@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/print-service
+      - feature/label-improvements
     paths:
       - 'print-service/**'
       - '.github/workflows/print-service.yml'

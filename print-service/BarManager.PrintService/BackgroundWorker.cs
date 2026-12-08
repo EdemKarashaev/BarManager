@@ -50,7 +50,7 @@ internal static class BackgroundWorker
                 $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] " +
                 "Фоновая печать запущена.");
 
-            PrintWorker.Run(DeviceConfig.Load());
+            PrintWorker.Run(DeviceConfig.Load(), background: true);
         }
         catch (Exception ex)
         {

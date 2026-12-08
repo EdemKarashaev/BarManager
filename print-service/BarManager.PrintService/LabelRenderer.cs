@@ -132,6 +132,9 @@ internal static class LabelRenderer
 
         Text("Состав: " + Value(data.Composition), body);
         Text("Выход порции: " + Value(data.YieldText), body);
+
+        if (!string.IsNullOrWhiteSpace(data.AlcoholStrength))
+            Text("Крепость: " + data.AlcoholStrength, bold);
         Text("Температура: " + Value(data.Temperature), small);
         Text("Хранение: " + Value(data.Conditions), small);
         Text("Срок хранения: " + Value(data.ShelfLife), small);

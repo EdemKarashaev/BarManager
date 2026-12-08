@@ -5,6 +5,7 @@ internal sealed record LabelData
     public string Name { get; init; } = "";
     public string Composition { get; init; } = "";
     public string YieldText { get; init; } = "";
+    public string AlcoholStrength { get; init; } = "";
     public string Temperature { get; init; } = "";
     public string Conditions { get; init; } = "";
     public string ShelfLife { get; init; } = "";

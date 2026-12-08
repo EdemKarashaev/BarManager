@@ -117,10 +117,21 @@ export function useLabelPrint(userId: string | null) {
             );
           }
 
-          saved.current = value;
+          if (value.job?.status === 'submitted') {
+            await AsyncStorage.removeItem(storageKey(id));
 
-          setJob(value.job);
-          setPending(true);
+            if (!alive || generation.current !== revision) {
+              return;
+            }
+
+            saved.current = null;
+            setJob(value.job);
+            setPending(false);
+          } else {
+            saved.current = value;
+            setJob(value.job);
+            setPending(true);
+          }
         }
       } catch {
         if (alive) {
@@ -212,7 +223,17 @@ export function useLabelPrint(userId: string | null) {
         JSON.stringify(record),
       );
 
-      if (valid()) setJob(result);
+      if (result.status === 'submitted') {
+        await AsyncStorage.removeItem(storageKey(userId));
+
+        if (valid()) {
+          saved.current = null;
+          setJob(result);
+          setPending(false);
+        }
+      } else if (valid()) {
+        setJob(result);
+      }
     } catch (e) {
       if (valid()) {
         setError(
@@ -265,7 +286,17 @@ export function useLabelPrint(userId: string | null) {
         JSON.stringify(record),
       );
 
-      if (valid()) setJob(result);
+      if (result.status === 'submitted') {
+        await AsyncStorage.removeItem(storageKey(userId));
+
+        if (valid()) {
+          saved.current = null;
+          setJob(result);
+          setPending(false);
+        }
+      } else if (valid()) {
+        setJob(result);
+      }
     } catch (e) {
       if (valid()) {
         setError(

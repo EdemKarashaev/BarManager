@@ -6,6 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>BarManager.PrintService</AssemblyName>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource
+      Include="UpdatePublicKey.pem"
+      LogicalName="BarManager.UpdatePublicKey.pem" />
+  </ItemGroup>
 </Project>

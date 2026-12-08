@@ -1,3 +1,7 @@
+import {
+  calculateVariantAlcohol,
+  formatAlcoholStrength,
+} from '@/lib/recipe-alcohol';
 import { useCallback, useMemo, useState } from 'react';
 import { useLabelPrint } from '@/hooks/use-label-print';
 import { PrintDeviceStatus } from '@/components/print-device-status';
@@ -52,6 +56,8 @@ import {
 
 import {
   parseShelfLife,
+  manufacturedDateFields,
+  parseManufacturedDate,
   calculateLabelExpiry,
   formatLabelDate,
   formatShelfLife,
@@ -110,7 +116,14 @@ export default function LabelsScreen() {
 
   const [locationId, setLocationId] = useState('');
   const [copies, setCopies] = useState(1);
-  const [madeAt, setMadeAt] = useState(new Date());
+  const [madeFields, setMadeFields] = useState(
+    () => manufacturedDateFields(new Date())
+  );
+
+  const madeAt = parseManufacturedDate(
+    madeFields.date,
+    madeFields.time
+  );
 
   const print = useLabelPrint(
     allowed ? session?.user.id ?? null : null
@@ -297,6 +310,26 @@ export default function LabelsScreen() {
     v => v.id === draft?.variantId
   );
 
+  const alcoholic = !!variant?.items.some(
+    item => (item.ingredient?.alcohol?.abv ?? 0) > 0
+  );
+
+  const calculatedAlcohol = variant && alcoholic
+    ? calculateVariantAlcohol(variant)
+    : null;
+
+  const alcoholStrength = calculatedAlcohol !== null
+    ? formatAlcoholStrength(calculatedAlcohol)
+    : undefined;
+
+  const alcoholValidation = alcoholic
+    ? draft?.excludedItemIds.length
+      ? 'Восстановите состав алкогольной заготовки.'
+      : calculatedAlcohol === null
+        ? 'Уточните выход партии и крепость ингредиентов в ТТК.'
+        : null
+    : null;
+
   const modified = !!(
     variant && draft &&
     labelWasModified(variant, draft)
@@ -319,11 +352,11 @@ export default function LabelsScreen() {
       : { amount: manualAmount, unit: lifeUnit }
     : approvedLife;
 
-  const expiry = life
+  const expiry = life && madeAt
     ? calculateLabelExpiry(madeAt, life)
     : null;
 
-  const approvedExpiry = approvedLife
+  const approvedExpiry = approvedLife && madeAt
     ? calculateLabelExpiry(madeAt, approvedLife)
     : null;
 
@@ -365,7 +398,7 @@ export default function LabelsScreen() {
     if (!r.variants.length) return;
 
     setDraft(createLabelDraft(r, r.variants[0]));
-    setMadeAt(new Date());
+    setMadeFields(manufacturedDateFields(new Date()));
     resetNorm();
   }
 
@@ -377,7 +410,11 @@ export default function LabelsScreen() {
   const validation = !draft || !variant
     ? 'Выберите позицию ТТК.'
     : validateLabelDraft(variant, draft) ||
+      alcoholValidation ||
       (!norm ? 'Выберите норму хранения.' : null) ||
+      (!madeAt
+        ? 'Укажите корректную дату и время изготовления.'
+        : null) ||
       (!approvedExpiry
         ? 'Уточните утверждённый срок хранения.'
         : null) ||
@@ -522,6 +559,19 @@ export default function LabelsScreen() {
             {print.error}
           </Text>
         )}
+
+        {!print.pending &&
+          print.job?.status === 'submitted' && (
+            <View style={panel}>
+              <Text style={{ color: colors.text }}>
+                Задание передано принтеру.
+              </Text>
+              <Text style={{ color: colors.muted }}>
+                Проверьте выход этикеток.
+                Можно отправить следующее задание.
+              </Text>
+            </View>
+          )}
 
         {print.pending && (
           <View style={panel}>
@@ -915,13 +965,39 @@ export default function LabelsScreen() {
               }
 
               <Text style={{ color: colors.text }}>
-                Изготовлено: {formatLabelDate(madeAt)}
+                Дата изготовления
               </Text>
 
-              {chip(
-                'Обновить время изготовления',
-                false,
-                () => setMadeAt(new Date())
+              <TextInput
+                value={madeFields.date}
+                onChangeText={date =>
+                  setMadeFields(prev => ({ ...prev, date }))
+                }
+                placeholder="ДД.ММ.ГГГГ"
+                placeholderTextColor={colors.muted}
+                maxLength={10}
+                style={inputStyle}
+              />
+
+              <Text style={{ color: colors.text }}>
+                Время изготовления (МСК)
+              </Text>
+
+              <TextInput
+                value={madeFields.time}
+                onChangeText={time =>
+                  setMadeFields(prev => ({ ...prev, time }))
+                }
+                placeholder="ЧЧ:ММ"
+                placeholderTextColor={colors.muted}
+                maxLength={5}
+                style={inputStyle}
+              />
+
+              {!!madeAt && madeAt.getTime() > Date.now() && (
+                <Text style={{ color: colors.muted }}>
+                  Указана будущая дата изготовления.
+                </Text>
               )}
             </View>
 
@@ -933,10 +1009,11 @@ export default function LabelsScreen() {
               name,
               composition,
               yieldText,
+              alcoholStrength,
               temperature: norm?.temperature || '',
               conditions: norm?.storage_conditions || '',
               shelfLife: life ? formatShelfLife(life) : '',
-              manufacturedAt: formatLabelDate(madeAt),
+              manufacturedAt: madeAt ? formatLabelDate(madeAt) : '',
               expiresAt: expiry ? formatLabelDate(expiry) : '',
               restaurant: location?.name || '',
               employee,
@@ -983,10 +1060,11 @@ export default function LabelsScreen() {
                   name,
                   composition,
                   yieldText,
+                  alcoholStrength,
                   temperature: norm?.temperature || '',
                   conditions: norm?.storage_conditions || '',
                   shelfLife: life ? formatShelfLife(life) : '',
-                  manufacturedAt: formatLabelDate(madeAt),
+                  manufacturedAt: madeAt ? formatLabelDate(madeAt) : '',
                   expiresAt: expiry ? formatLabelDate(expiry) : '',
                   restaurant: location?.name || '',
                   employee,

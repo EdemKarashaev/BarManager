@@ -114,3 +114,36 @@ export function formatShelfLife(life: ShelfLife): string {
 
   return `${life.amount} ${units[life.unit]}`;
 }
+
+
+export function manufacturedDateFields(date: Date) {
+  const moscow = new Date(date.getTime() + 3 * 3600000);
+  const iso = moscow.toISOString();
+
+  return {
+    date: iso.slice(0, 10).split('-').reverse().join('.'),
+    time: iso.slice(11, 16),
+  };
+}
+
+export function parseManufacturedDate(
+  date: string,
+  time: string,
+): Date | null {
+  const d = date.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  const t = time.match(/^(\d{2}):(\d{2})$/);
+
+  if (!d || !t) return null;
+
+  const result = new Date(
+    `${d[3]}-${d[2]}-${d[1]}T${t[1]}:${t[2]}:00+03:00`
+  );
+
+  if (!Number.isFinite(result.getTime())) return null;
+
+  const fields = manufacturedDateFields(result);
+
+  return fields.date === date && fields.time === time
+    ? result
+    : null;
+}

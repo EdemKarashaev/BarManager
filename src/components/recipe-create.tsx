@@ -29,6 +29,7 @@ type VolumeVariant = {
   id?: number;
   name: string;
   amount: string;
+  batchYield: string;
   unit: string;
   items: Item[];
 };
@@ -64,6 +65,7 @@ export function RecipeCreate({
   const [method, setMethod] = useState('');
   const [serving, setServing] = useState('');
   const [amount, setAmount] = useState('');
+  const [batchYield, setBatchYield] = useState('');
   const [yieldUnit, setYieldUnit] = useState('мл');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -79,6 +81,7 @@ export function RecipeCreate({
       return [{
         name: 'Основной',
         amount,
+        batchYield,
         unit: yieldUnit,
         items,
       }];
@@ -86,7 +89,7 @@ export function RecipeCreate({
 
     return variants.map((v, index) =>
       index === variantIndex
-        ? { ...v, items, amount, unit: yieldUnit }
+        ? { ...v, items, amount, batchYield, unit: yieldUnit }
         : v
     );
   }
@@ -101,6 +104,7 @@ export function RecipeCreate({
     setVariantIndex(index);
     setItems(selected.items);
     setAmount(selected.amount);
+    setBatchYield(selected.batchYield);
     setYieldUnit(selected.unit);
   }
 
@@ -112,6 +116,7 @@ export function RecipeCreate({
     const created: VolumeVariant = {
       name: 'Объём ' + (next.length + 1),
       amount: '',
+      batchYield: '',
       unit: 'мл',
       items: [emptyItem()],
     };
@@ -121,6 +126,7 @@ export function RecipeCreate({
     setVariantIndex(next.length);
     setItems(created.items);
     setAmount('');
+    setBatchYield('');
     setYieldUnit('мл');
   }
 
@@ -157,6 +163,7 @@ export function RecipeCreate({
     setMethod('');
     setServing('');
     setAmount('');
+    setBatchYield('');
     setYieldUnit('мл');
     setError('');
     setConfirmClose(false);
@@ -175,6 +182,8 @@ export function RecipeCreate({
           name: v.name ?? 'Основной',
           amount: v.yield_amount == null
             ? '' : String(v.yield_amount),
+          batchYield: v.batch_yield_ml == null
+            ? '' : String(v.batch_yield_ml),
           unit: v.yield_unit ?? '',
           items: v.items.map(i => ({
             id: i.id,
@@ -193,6 +202,7 @@ export function RecipeCreate({
       if (loaded.length) {
         setItems(loaded[0].items);
         setAmount(loaded[0].amount);
+        setBatchYield(loaded[0].batchYield);
         setYieldUnit(loaded[0].unit);
       }
 
@@ -225,6 +235,7 @@ export function RecipeCreate({
       !!method.trim() ||
       !!serving.trim() ||
       !!amount.trim() ||
+      !!batchYield.trim() ||
       items.some(i =>
         !!i.name.trim() || !!i.quantity.trim()
       );
@@ -272,6 +283,11 @@ export function RecipeCreate({
         !v.items.length ||
         v.items.length > 200 ||
         (v.amount.trim() && !validNumber(v.amount)) ||
+        (v.batchYield.trim() && (
+          !validNumber(v.batchYield) ||
+          Number(v.batchYield.replace(',', '.')) <= 0 ||
+          Number(v.batchYield.replace(',', '.')) >= 1000000000
+        )) ||
         (multi && (
           !v.amount.trim() ||
           !validNumber(v.amount) ||
@@ -312,6 +328,7 @@ export function RecipeCreate({
       id: v.id ?? null,
       name: v.name.trim(),
       yield_amount: numeric(v.amount),
+      batch_yield_ml: numeric(v.batchYield),
       yield_unit: v.unit.trim(),
       items: v.items.map(i => {
         const matches = ingredients.filter(x =>
@@ -740,6 +757,33 @@ export function RecipeCreate({
             </View>
 
             </>
+
+            {(type === 'prep' || !!batchYield) && <>
+              <Text style={{
+                color: colors.text,
+                fontWeight: '700',
+                marginTop: 6,
+              }}>
+                Выход всей партии, мл
+              </Text>
+
+              <TextInput
+                editable={!busy}
+                value={batchYield}
+                onChangeText={setBatchYield}
+                keyboardType="decimal-pad"
+                placeholder="Фактический выход партии"
+                placeholderTextColor={colors.muted}
+                style={inputStyle}
+              />
+
+              <Text style={{
+                color: colors.muted,
+                fontSize: 12,
+              }}>
+                Для расчёта крепости алкогольных заготовок.
+              </Text>
+            </>}
 
             <TextInput
               editable={!busy}

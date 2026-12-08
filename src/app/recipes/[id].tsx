@@ -1,3 +1,7 @@
+import {
+  calculateVariantAlcohol,
+  formatAlcoholStrength,
+} from '@/lib/recipe-alcohol';
 import { RecipePhotoBlock } from '@/components/recipe-photo';
 import { usePermissions } from '@/lib/permissions';
 import { useAppTheme, type ThemeMode } from '@/providers/theme';
@@ -126,6 +130,10 @@ export default function RecipeScreen() {
     };
   }, [id, revision, session?.user.id, staff?.roleId, staff?.isAdmin, authOffline]));
   const variant = recipe?.variants.find(v => v.id === variantId);
+  const alcoholStrength = variant
+    ? calculateVariantAlcohol(variant)
+    : null;
+
   return <SafeAreaView style={ui.screen}>
     <BackBar title="КАРТОЧКА ТТК" />
     {loading ? <View style={s.loading}><ActivityIndicator color={palette.text} /></View> : error ? <Message text={error} action="Повторить" onPress={() => setRevision(v => v+1)} /> : !recipe ? <Message text="Рецептура не найдена или недоступна для вашей роли." action="К каталогу" onPress={() => router.replace('/recipes')} /> : <ScrollView contentContainerStyle={[
@@ -174,6 +182,20 @@ export default function RecipeScreen() {
       {variant && <Text style={ui.body}>Выход: {formatAmount(variant.yield_amount, variant.yield_unit)}</Text>}
         </View>
       )}
+      {variant?.batch_yield_ml != null && (
+        <View style={s.panel}>
+          <Text style={ui.body}>
+            Выход всей партии: {variant.batch_yield_ml} мл
+          </Text>
+
+          {alcoholStrength !== null && (
+            <Text style={ui.text}>
+              Крепость: {formatAlcoholStrength(alcoholStrength)}
+            </Text>
+          )}
+        </View>
+      )}
+
       {recipe.recipe_type === 'prep' && variant &&
         canRead('prep_calculator') && canCalculate(variant) ? (
           <RecipeCalculator
