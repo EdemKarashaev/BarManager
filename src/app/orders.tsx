@@ -1,3 +1,4 @@
+import { compareSourceOrder, sourceCategoryIndex, normalizeOrderName } from "../lib/order-source-sort";
 import { OrderCyclesList } from "@/components/order-cycles-list";
 import { useAppTheme } from '@/providers/theme';
 import { usePreventRemove } from "expo-router";
@@ -47,11 +48,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 // Исходная последовательность из листа «ЗаказОбщий».
-const SOURCE_CATEGORIES: string[] = ["Вино белое", "Вино Красное", "Вино Розовое", "Вино Игристое", "Биттеры и Ликеры", "Виски", "Текила", "Водка", "Джин", "Ром", "Коньяк", "Разливное пиво и сидр", "Бутылочное пиво", "Кофе", "Чай", "Вода,Соки", "СИРОП", "Пюре АгороБар", "Б/А продукция"];
-const SOURCE_PRODUCTS: string[] = ["Вино б/а Пино гриджио", "Адагум Шардоне", "Пино гриджио \"Тре Фили\"", "Рислинг \"Петер Мертес\"", "Эль Крусеро сух.бел. 2л (хаус)", "Вино Фиорентино хаус белое 3л", "Arco Bay, New Zeland", "Совиньон блан \"Тарапака\"(только большие рестораны)", "Виньо Верде (продаем остатки Север и Фьюче))", "Адагум Мерло", "Эль Крусеро сух.кр. 2л (хаус)", "Вино красное хаус Фиорентино 3л", "Киндзмараули Асканели", "Пинотаж \"КВВ\"", "Санта Моника, каберне совиньон", "Адагум розе (Коменда, Остров, Литейный) - распродадим", "Розе д\"Анжу - распродаем", "Мартини Асти", "Мартини Брют", "Просекко \"Патинни\"", "Cava Nuviana Rose", "игристое хаус", "игристое хаус Буржуа", "Вермут", "Вермут Сарти", "MARTINI Fiero 1,0", "Мартини Bianco 1,0", "Мартини Rosso 1,0", "Мартини Dry 1,0", "Ликер Чинар", "Амаретто 0,7", "Ликер адвокат 0,5", "APEROL 1,0", "CAMPARI 1,0", "Ягерь 0,7", "Бейлис ликер 0,7", "Ликер Нива Дистиллери Трипл Сек 0,75", "Лимончелло \"Джароолла\"", "Лимончелло Хаус 0,5", "Ликер Мелонад Дыня 0.7", "Ликер Мараскино", "Ликер Йогурт", "Ликер смородина(Восход)", "ПОРТВЕЙН руби 0,7 - сезонка", "Виски Тилинг 0,7", "Синглтон 12 лет 0,7", "Баллантайнс 0,7", "JACK DANIEL'S  TENNESSEE №7 1l", "JOHNNIE WALKER RED LABEL 0.7", "Bushmills 1л", "Darrow 1л (хаус)", "Jim Beam 0,7", "Dewar's white label 1,0", "Dewar's 8y japanis smooth 0,7", "Jameson 0,7", "Текила хаус(Ла повеса) 0.7л", "Ольмека Сильвер 1,0", "Ольмека Голд 1,0", "Текила Эсполон 0,7", "Лаб 50 0,7", "Лаб Ваниль 0,7", "Лаб 40 0,7", "Лаб Груша-айва 0,7", "Russian Standard ORIGINAL  1,0", "Russian Standard PLATINUM 1,0", "Grey Goose 0,7", "Бикенс джин", "Джин босфорт", "Bombay Sapphire 0,7", "Barister 47 1,0", "Flor de Cana  Anejo Clasico 0,75 ( рапродаем остатки)", "Bacardi Oakheart 1,0", "Пунтакана Сильвер клаб", "Пунтакана муй вьехо 7 лет", "Ром хаус, Caribien Sunset 0,5", "Арарат 5* 0,7", "Арарат Ани 7лет 0,7", "Арарат медовый 0,5", "Roullet VS (Фьюче, Север) 0,5", "Roullet VSOP (Фьюче, Север,  Победа) 0,5", "Stiegl Weissbier (кроме Севера)", "Rouge de Bruxelles (Север, Фьюче)", "Pubst blue ribbon 20л (кроме Севера)", "Schlitz Dunkel 20l ( Север, Фьюче, ЮЗ, Победа)", "Blanche de Bruxelles (Север) 30l", "Stiegl Goldbrau (Север) 25l", "ВП IPA 20л кега  20l", "ВП Вит 20л кега (Фьюче) 20л", "Хамовники Нитро лагер 20л кега", "Бокалы 0.4 Волковская", "Бокалы 0.25", "Газ+костеры", "Углекислота 10-15л", "АЗОТ 10л", "Газ баллон 20л", "Костеры (хамовники)", "Костеры", "Лагер КетчАП", "Nimpha, сидр безалко 0,33", "Silk Road, стаут безалко 0,5", "Moto Druf, пилснер безалко 0,5", "Electrobus 22, пилснер безалко 0,33", "Gletcher Brainstorm, безалко 0,5", "Gletcher Ausweis", "Ригель herren Pills 0,5", "Ригель urHell 0,5", "Кармелитер хель", "Ригель Dunkel 0,5", "Ригель hefe weissbeir 0,5", "Берлинер вайсбир", "Ригель hefe AlcoFree", "Gletcher Milk of Amnesia Tropic 0,5", "Jaws Oatmeal Stout 0,5", "Кикимора 0,5", "Крылья доблести 0,5", "Solanum Salt, gose 0,5", "Рисовый лагер Rise and shine", "Kriek Boone 0,25", "Rodenbach frutage 0,25", "Атомная прачечная 0,5", "Мичелада", "Грейпфрут Ипа Bitter joy", "Шато Руж", "Брюдаз бланш", "Nutty nut 0,5", "Мозаик Ипа 0,5", "Руби Нуби 0,33", "Vasilisa 0,5", "Сидр Бюльви 0,5", "DADA #2 0,5", "Double Tree (Пуаре) Полусладкий 0,45", "Абанамат 0,5", "Banamed 0,5( банановый)", "Валь де Ранс 0,75 ( п/сл) Brut 0,75", "Фейхоа Сауэр", "Какао ( горячий шоколад) упак по 0,5 кг", "КОФЕ  Голд 1,0", "КОФЕ без кофеина", "КОФЕ дрип набор 6 штук Африка", "Средство для чистки кофемашин (от кофейных масел)", "Ассам 0,5кг", "Эрл грей 0,5кг", "Сенча 0,5кг", "Жасмин 0,5кг", "Молочный улун 0,5кг", "Ромашковый 0,5кг", "Наглый Фрукт 0,5кг", "Пуэр (сезон) 0,5кг", "Матча 0,5кг", "Розовая Матча", "МИНЕРАЛЬНАЯ ВОДА Tassay 0,25 б\\г", "МИНЕРАЛЬНАЯ ВОДА Tassay  0,25 газ", "МИНЕРАЛЬНАЯ ВОДА Tassay  0,5 б\\г", "МИНЕРАЛЬНАЯ ВОДА Tassay  0,5 газ", "Rich 0,2 Апельсин стекло", "Rich 0,2 Яблоко стекло", "Rich 0,2 Вишня стекло", "Rich 0,2 Томат стекло", "Добрый кола 0,25 стекло 12шт.", "Добрый кола без сахара 0,25 12шт.", "Добрый Лимон-Лайм 0,25  12шт.", "Добрый Апельсин 0,25 12шт.", "Тоник Рич 0,33 стекло", "Биб Добрый кола 10 л", "Добрый Кола 0,5л ПЭТ 24шт.", "Тоник Рич 1л ПЭТ по 12 шт/уп", "БонАква 1,0 газированная пластик", "Забрать баллон", "Углекислота 20л", "Яблоко сок пак 1л", "Грейпфрут сок пак 1л", "Вишневый сок пак1л", "Томатный сок 0.3 л", "Ананасовый сок пак 1л", "Апельсиновый сок пак 1л", "Энергетик Burn 0.25", "Др. Пеппер 0,33 (фас. 24уп.) - ЗАКАЗ через КУХНЮ(метро)", "Имбирный Эль", "Сироп дыня", "Сироп фалернум 1,0", "сироп лимонный тарт 1,0", "Сироп маракуя 1,0", "Сироп маракуйа Эско 1,0", "Сироп ваниль 1,0", "Сироп ваниль 1,0 Pinch", "Сироп клубника 1,0", "Сироп черника", "Сироп арбуз", "Сироп  малина 1,0", "Сироп   красный апельсин 1,0", "Сироп манго 1,0", "Сироп  кокос 1,0", "Сироп  кокос 1,0 Pinch", "Сироп лесной орех 1,0", "Сироп  карамель 1,0", "Сироп  соленая карамель 1,0", "Сироп  соленая карамель 1,0", "Сироп Бабл Гам 0,7", "Сироп имбирь 0,7", "Сироп земляника 1,0 Pinch", "Сироп белый шоколад 1,0", "Кордиал клубник 0,75", "Кордиал персик 0,75", "Кордиал земляника-шисо(Север)", "Кордиал Яблоко-Матча", "Сироп бузина 1,0", "Сироп бузина 1,0 Pinch", "Сироп энергетик(Остров)", "Сироп черная смородина(Восход)", "Сироп клубничный пломбир", "Сироп Фейхоа", "Сироп крем-брюле", "Сироп пряная тыква", "Пюре Брусника", "Пюре лимон 1,0", "Пюре маракуйя 1,0", "Пюре манго 1,0", "Пюре личи 1,0", "Пюре лайм(кухня) 1,0", "Пюре щавель(Фьюче)", "Пюре Фейхоа", "Пюре тыква", "Бабл дропс 0,05 ( банка)", "Бумага вафельная шт. - Палп фикшн", "Бумага вафельная шт. - сочная дорога", "Бумага вафельная шт. - виски маракуйа", "Глиттер, он же шиммер розовый", "Клубника сублимированная 50 гр", "Вафли ( через кухню)", "Карамель барбарис (через кухню)", "Сахарная вата(площадь)"];
-const normalizeOrderName = (value: string) => value.trim().toLocaleLowerCase('ru').replace(/\s+/g, ' ');
-const sourceCategoryIndex = new Map(SOURCE_CATEGORIES.map((name, index) => [normalizeOrderName(name), index]));
-const sourceProductIndex = new Map(SOURCE_PRODUCTS.map((name, index) => [normalizeOrderName(name), index]));
 
 type ProductRowProps = {
   product: { id: string; name: string; price: string | null; supplierId: string | null };
@@ -384,6 +380,99 @@ export default function OrdersScreen() {
       live.current = generation + 1;
     };
   }, [week, session?.user.id, reload, draftKey]);
+  // Synchronize administrator changes without reloading the screen.
+  useEffect(() => {
+    const cycleId = order?.cycle_id ?? activeCycleId;
+
+    if (
+      !session?.user.id ||
+      !context ||
+      context.isAdmin ||
+      !order ||
+      !cycleId ||
+      loading ||
+      busy ||
+      conflict ||
+      historyOpen ||
+      dirty
+    ) return;
+
+    let active = true;
+    let checking = false;
+    const generation = live.current;
+
+    async function syncRemoteOrder() {
+      if (
+        !active ||
+        checking ||
+        working.current ||
+        updateBlocked.current
+      ) return;
+
+      checking = true;
+
+      try {
+        const remote = await ordersRpc<{
+          order: Order;
+          items: OrderItem[];
+        } | null>("bm_orders_get_cycle", {
+          p_cycle_id: cycleId,
+        });
+
+        if (
+          !active ||
+          generation !== live.current ||
+          working.current ||
+          updateBlocked.current ||
+          !remote ||
+          remote.order.id !== order?.id ||
+          remote.order.revision <= order.revision
+        ) return;
+
+        const next = Object.fromEntries(
+          remote.items.map(i => [
+            i.product_id,
+            String(i.quantity)
+          ])
+        );
+
+        baseQuantitiesRef.current = { ...next };
+        quantitiesRef.current = next;
+
+        setOrder(remote.order);
+        setOrderItems(remote.items);
+        setQuantities(next);
+        setNotice("Заказ обновлён с сервера.");
+      } catch {
+        // Keep the current order when the network is unavailable.
+      } finally {
+        checking = false;
+      }
+    }
+
+    void syncRemoteOrder();
+
+    const timer = setInterval(
+      () => void syncRemoteOrder(),
+      5000
+    );
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [
+    session?.user.id,
+    context,
+    order,
+    activeCycleId,
+    loading,
+    busy,
+    conflict,
+    historyOpen,
+    dirty,
+  ]);
+
   const editable =
     !!order && !conflict &&
     ["draft", "revision_requested"].includes(order.status);
@@ -452,15 +541,14 @@ export default function OrdersScreen() {
       p.name.toLocaleLowerCase("ru").includes(filters.query.toLocaleLowerCase("ru")) &&
       (!selectedOnly || Number((selectedQuantities?.[p.id] || "0").replace(",", ".")) > 0),
   ), [products, filters, dynamicSupplierTotals, selectedOnly, selectedQuantities]);
-  const sortedShown = useMemo(() => [...shown].sort((a, b) => {
-    const catA = sourceCategoryIndex.get(normalizeOrderName(a.category)) ?? 9999;
-    const catB = sourceCategoryIndex.get(normalizeOrderName(b.category)) ?? 9999;
-    if (catA !== catB) return catA - catB;
-    if (a.category !== b.category && catA === 9999) return a.category.localeCompare(b.category, 'ru');
-    const posA = sourceProductIndex.get(normalizeOrderName(a.name)) ?? 9999;
-    const posB = sourceProductIndex.get(normalizeOrderName(b.name)) ?? 9999;
-    return posA !== posB ? posA - posB : a.name.localeCompare(b.name, 'ru');
-  }), [shown]);
+  const sortedShown = useMemo(() => {
+    if (filters.sort === "price_asc" ||
+        filters.sort === "price_desc") {
+      return shown;
+    }
+
+    return [...shown].sort(compareSourceOrder);
+  }, [shown, filters.sort]);
   const listEntries = useMemo((): Array<
     | { kind: 'section'; id: string; title: string; count: number }
     | { kind: 'product'; id: string; product: (typeof sortedShown)[number] }
@@ -470,7 +558,10 @@ export default function OrdersScreen() {
   > = [];
   let lastSection = '';
   for (const product of sortedShown) {
-    if (product.category !== lastSection) {
+    if (
+      (!filters.sort || filters.sort === "sections") &&
+      product.category !== lastSection
+    ) {
       lastSection = product.category;
       entries.push({
         kind: 'section', id: `section:${lastSection}`, title: lastSection,
@@ -480,7 +571,7 @@ export default function OrdersScreen() {
     entries.push({ kind: 'product', id: `product:${product.id}`, product });
   }
   return entries;
-  }, [sortedShown]);
+  }, [sortedShown, filters.sort]);
 
   const missing = Object.keys(quantities).filter(
     (id) =>

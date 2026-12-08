@@ -105,7 +105,7 @@ export function filterProducts(
     insufficientOnly?: boolean;
     minPrice?: string;
     maxPrice?: string;
-    sort?: "price_asc" | "price_desc";
+    sort?: "price_asc" | "price_desc" | "sections";
   },
 ) {
   const insufficient = new Set(
@@ -128,7 +128,7 @@ export function filterProducts(
       );
     })
     .sort((a, b) => {
-      if (!filters.sort) return 0;
+      if (!filters.sort || filters.sort === "sections") return 0;
       const x = a.price === null ? null : decimalUnits(a.price, 2),
         y = b.price === null ? null : decimalUnits(b.price, 2);
       if (x === null) return y === null ? 0 : 1;

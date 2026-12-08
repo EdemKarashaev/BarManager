@@ -45,7 +45,7 @@ export function Choice({ value, options, onChange, disabled = false }: { value: 
 
 // Поля minPrice/maxPrice оставлены в типе для совместимости с order-rules.
 // В интерфейсе они отсутствуют и всегда пустые.
-export type Filters = { supplierId: string; category: string; insufficientOnly: boolean; minPrice: string; maxPrice: string; sort: 'price_asc' | 'price_desc' | undefined; query: string };
+export type Filters = { supplierId: string; category: string; insufficientOnly: boolean; minPrice: string; maxPrice: string; sort: 'price_asc' | 'price_desc' | 'sections' | undefined; query: string };
 export const emptyFilters: Filters = { supplierId: '', category: '', insufficientOnly: false, minPrice: '', maxPrice: '', sort: undefined, query: '' };
 
 export function OrderFilters({ filters: f, onChange: set, suppliers, categories, showShortage = true }: { filters: Filters; onChange: (v: Filters) => void; suppliers: { id: string; name: string }[]; categories: string[]; showShortage?: boolean }) {
@@ -53,7 +53,7 @@ export function OrderFilters({ filters: f, onChange: set, suppliers, categories,
   const os = getThemeos(bmMode);
 
   const sortOptions: { id: Filters['sort']; label: string }[] = [
-    { id: undefined, label: 'По списку' }, { id: 'price_asc', label: 'Цена ↑' }, { id: 'price_desc', label: 'Цена ↓' },
+    { id: undefined, label: 'По списку' }, { id: 'price_asc', label: 'Цена ↑' }, { id: 'price_desc', label: 'Цена ↓' }, { id: 'sections', label: 'По разделам' },
   ];
   const sortIndex = sortOptions.findIndex(o => o.id === f.sort);
   const nextSort = sortOptions[((sortIndex < 0 ? 0 : sortIndex) + 1) % sortOptions.length];

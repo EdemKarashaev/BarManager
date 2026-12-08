@@ -529,10 +529,18 @@ if (route === 'transfers') {
 
       <View style={styles.header}>
         <View style={styles.brand}>
-          <View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Перейти на главную"
+            onPress={() => {
+              setActiveTab('menu');
+              setActiveSection(null);
+              setDropdownOpen(false);
+            }}
+          >
             <Text style={styles.brandName}>KETCH UP</Text>
             <Text style={styles.brandSub}>BURGERS</Text>
-          </View>
+          </Pressable>
 
           <View style={styles.brandDivider} />
 

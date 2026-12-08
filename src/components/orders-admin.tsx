@@ -1,4 +1,5 @@
-import { Pressable } from "react-native";
+import { compareSourceOrder } from "../lib/order-source-sort";
+import { Alert, Pressable } from "react-native";
 import { OrderCycleManager } from "@/components/order-cycle-manager";
 import type { OrderCycle } from "@/lib/orders-api";
 import { useAppTheme } from '@/providers/theme';
@@ -271,6 +272,10 @@ export function OrdersAdmin({
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [editKind, setEditKind] = useState("supplier");
   const [query, setQuery] = useState("");
+  const [catalogSort, setCatalogSort] = useState<
+    "sections" | "name" | "price_asc" | "price_desc"
+  >("sections");
+  const [catalogCategory, setCatalogCategory] = useState("");
   const [message, setMessage] = useState("");
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -325,7 +330,7 @@ export function OrdersAdmin({
   }, [week, cycleId, reload]);
   const exportSummary = new Map<string, SummaryRow>();
   for (const o of orders.filter((o) =>
-    ["submitted", "approved"].includes(o.status),
+    ["draft", "revision_requested", "submitted", "approved"].includes(o.status),
   )) {
     for (const it of o.items || []) {
       const key = JSON.stringify([
@@ -471,10 +476,12 @@ export function OrdersAdmin({
             Number(r.price) <= Number(filters.maxPrice.replace(",", ".")))),
     )
     .sort((a, b) =>
-      filters.sort
-        ? (Number(a.price) - Number(b.price)) *
-          (filters.sort === "price_desc" ? -1 : 1)
-        : a.name.localeCompare(b.name, "ru"),
+      filters.sort === "sections"
+        ? compareSourceOrder(a, b)
+        : filters.sort
+          ? (Number(a.price) - Number(b.price)) *
+            (filters.sort === "price_desc" ? -1 : 1)
+          : a.name.localeCompare(b.name, "ru"),
     );
   // Export from the complete order summary, independent of on-screen filters.
   // Each location keeps its own quantity column.
@@ -517,7 +524,7 @@ export function OrdersAdmin({
     }
   }
   async function approveOrder(order: Order) {
-    if (busy || order.status !== "submitted") return;
+    if (busy || !["submitted", "draft", "revision_requested"].includes(order.status)) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -536,6 +543,28 @@ export function OrdersAdmin({
       setBusy(false);
     }
   }
+  function forceApproveOrder(order: Order) {
+    if (busy || loading) return;
+
+    const message =
+      "Бармен ещё не отправил заказ. Забрать заказ в текущем состоянии?";
+
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) {
+        void approveOrder(order);
+      }
+      return;
+    }
+
+    Alert.alert("Забрать заказ", message, [
+      { text: "Отмена", style: "cancel" },
+      {
+        text: "Забрать",
+        onPress: () => void approveOrder(order),
+      },
+    ]);
+  }
+
   async function returnOrderToBartender(order: Order) {
     if (busy || order.status !== "approved") return;
     setBusy(true);
@@ -859,6 +888,12 @@ export function OrdersAdmin({
                         disabled={busy}
                         onPress={() => void approveOrder(order)}
                       />
+                    ) : order && ["draft", "revision_requested"].includes(order.status) ? (
+                      <OButton
+                        title="Забрать заказ"
+                        disabled={busy || loading}
+                        onPress={() => forceApproveOrder(order)}
+                      />
                     ) : approved && order ? (
                       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                         <Text style={[os.muted, { color: (bmMode === 'light' ? '#187747' : "#87c99b") }]}>✓ Подтверждён</Text>
@@ -1111,6 +1146,12 @@ export function OrdersAdmin({
                         disabled={busy}
                         onPress={() => void approveOrder(order)}
                       />
+                    ) : order && ["draft", "revision_requested"].includes(order.status) ? (
+                      <OButton
+                        title="Забрать заказ"
+                        disabled={busy || loading}
+                        onPress={() => forceApproveOrder(order)}
+                      />
                     ) : approved && order ? (
                       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                         <Text style={[os.muted, { color: (bmMode === 'light' ? '#187747' : "#87c99b") }]}>✓ Подтверждён</Text>
@@ -1188,6 +1229,41 @@ export function OrdersAdmin({
             onChange={(v) => { setEditKind(v); setQuery(""); }}
             disabled={busy}
           />
+          {editKind === "product" && (
+            <>
+              <Choice
+                value={catalogSort}
+                options={[
+                  { id: "sections", name: "По разделам" },
+                  { id: "name", name: "По названию" },
+                  { id: "price_asc", name: "Цена ↑" },
+                  { id: "price_desc", name: "Цена ↓" },
+                ]}
+                onChange={(v) => setCatalogSort(
+                  v as typeof catalogSort
+                )}
+                disabled={busy}
+              />
+              <Choice
+                value={catalogCategory}
+                options={[
+                  { id: "", name: "Все разделы" },
+                  ...Array.from(new Set(
+                    catalog.products
+                      .filter(p => p.is_active)
+                      .map(p => p.category || "Без раздела")
+                  ))
+                    .sort((a, b) => compareSourceOrder(
+                      { category: a, name: "" },
+                      { category: b, name: "" }
+                    ))
+                    .map(name => ({ id: name, name })),
+                ]}
+                onChange={setCatalogCategory}
+                disabled={busy}
+              />
+            </>
+          )}
           <TextInput
             accessibilityLabel="Поиск в каталоге"
             style={os.input}
@@ -1281,10 +1357,62 @@ export function OrdersAdmin({
                       </View>
                     ))
                 : catalog.products
-                    .filter((p) => p.is_active && p.name.toLowerCase().includes(query.trim().toLowerCase()))
-                    .sort((a, b) => a.name.localeCompare(b.name, "ru"))
-                    .map((p) => (
-                      <View key={p.id} style={{ flexDirection: "row", alignItems: "center" }}>
+                    .filter((p) =>
+                      p.is_active &&
+                      p.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+                      (!catalogCategory ||
+                        (p.category || "Без раздела") === catalogCategory)
+                    )
+                    .sort((a, b) => {
+                      if (catalogSort === "sections") {
+                        return compareSourceOrder(
+                          { name: a.name, category: a.category || "Без раздела" },
+                          { name: b.name, category: b.category || "Без раздела" }
+                        );
+                      }
+
+                      if (catalogSort === "name") {
+                        return a.name.localeCompare(b.name, "ru");
+                      }
+
+                      if (a.unit_price === null) {
+                        return b.unit_price === null
+                          ? a.name.localeCompare(b.name, "ru")
+                          : 1;
+                      }
+
+                      if (b.unit_price === null) return -1;
+
+                      return (
+                        (Number(a.unit_price) - Number(b.unit_price)) *
+                        (catalogSort === "price_desc" ? -1 : 1)
+                      ) || a.name.localeCompare(b.name, "ru");
+                    })
+                    .map((p, index, list) => (
+                      <View key={p.id}>
+                        {catalogSort === "sections" &&
+                          (index === 0 ||
+                            (list[index - 1].category || "Без раздела") !==
+                            (p.category || "Без раздела")) && (
+                          <View style={{
+                            paddingVertical: 9,
+                            paddingHorizontal: 12,
+                            marginTop: 10,
+                            marginBottom: 4,
+                            borderRadius: 5,
+                            backgroundColor: bmMode === "light"
+                              ? "#EEEEEE"
+                              : "#292B30",
+                          }}>
+                            <Text style={[
+                              os.text,
+                              { fontWeight: "700", fontSize: 12 }
+                            ]}>
+                              {(p.category || "Без раздела").toUpperCase()}
+                            </Text>
+                          </View>
+                        )}
+                      <View style={{ flexDirection: "row", alignItems: "center" }}>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Удалить позицию: ${p.name}`}
@@ -1295,7 +1423,7 @@ export function OrdersAdmin({
                             opacity: pressed ? 1 : busy || loading ? 0.3 : 0.65,
                           })}
                         >
-                          <Svg width={15} height={15} viewBox="0 0 24 24" accessible={false}>
+                          <Svg width={15} height={15} viewBox="0 0 24 24">
                             <Path
                               d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"
                               fill="none"
@@ -1329,6 +1457,7 @@ export function OrdersAdmin({
                           onChange={(id) => saveCatalogCell("product", p.id, p.unit_price, id)}
                         />
                         {source && <View style={[os.cell, { width: 300 }]}>{source(p.id)}</View>}
+                      </View>
                       </View>
                     ))}
             </View>
