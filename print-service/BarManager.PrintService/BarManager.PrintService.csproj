@@ -8,9 +8,4 @@
     <AssemblyName>BarManager.PrintService</AssemblyName>
     <Version>0.9.0</Version>
   </PropertyGroup>
-  <ItemGroup>
-    <EmbeddedResource
-      Include="UpdatePublicKey.pem"
-      LogicalName="BarManager.UpdatePublicKey.pem" />
-  </ItemGroup>
 </Project>

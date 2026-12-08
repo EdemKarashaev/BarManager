@@ -72,9 +72,6 @@ internal static class PrintWorker
 
         var heartbeat = Stopwatch.StartNew();
 
-        using var updates = new UpdateMonitor(
-            background, cancellationToken);
-
         bool connected = false;
         int retrySeconds = 3;
 
@@ -127,8 +124,6 @@ internal static class PrintWorker
 
                 if (stopEvent.WaitOne(0))
                     break;
-
-                updates.Tick();
 
                 var job = await queue.ClaimAsync(
                     cancellationToken);
