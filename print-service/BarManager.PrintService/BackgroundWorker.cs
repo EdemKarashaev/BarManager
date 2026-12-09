@@ -12,6 +12,12 @@ internal static class BackgroundWorker
     {
         FreeConsole();
 
+        if (UpdateLock.IsInstalling())
+        {
+            Environment.ExitCode = 1;
+            return;
+        }
+
         Directory.CreateDirectory(
             DeviceConfig.ConfigDirectory);
 

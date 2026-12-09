@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--supervisor")
+        {
+            PrintSupervisor.Run();
+            return;
+        }
+
         if (args.Length == 1 && args[0] == "--background")
         {
             BackgroundWorker.Run();
@@ -42,6 +48,12 @@ internal static class Program
 
     private static void RunCommand(string[] args)
     {
+        if (args[0] == "--self-test" && args.Length == 2)
+        {
+            UpdateSelfTest.Run(args[1]);
+            return;
+        }
+
         if (args[0] == "--preview" && args.Length == 3)
         {
             var data = LabelFile.Read(args[1]);
