@@ -7,6 +7,8 @@ import {
   View,
 } from 'react-native';
 
+import { LabelSizeSettings } from '@/components/label-size-settings';
+
 import { useAppTheme } from '@/providers/theme';
 import { useAuth } from '@/providers/auth';
 import { usePermissions } from '@/lib/permissions';
@@ -285,6 +287,10 @@ export function PrintSettings() {
                 }
               </Text>
             )}
+
+            <LabelSizeSettings
+              locationId={location.id}
+            />
 
             {!location.device_id
               ? action(
