@@ -263,6 +263,14 @@ internal static class PrintWorker
                     Error = null
                 };
             }
+            catch (LabelLayoutException ex)
+            {
+                journal = journal with
+                {
+                    Status = "failed",
+                    Error = ex.Message
+                };
+            }
             catch
             {
                 journal = journal with

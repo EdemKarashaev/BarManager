@@ -205,8 +205,35 @@ internal static class Program
                         if (Console.ReadLine()?.Trim()
                             .ToLowerInvariant() == "y")
                         {
+                            Console.Write(
+                                "Ширина этикетки, мм [58]: ");
+
+                            string widthInput =
+                                Console.ReadLine()?.Trim() ?? "";
+
+                            Console.Write(
+                                "Высота этикетки, мм [60]: ");
+
+                            string heightInput =
+                                Console.ReadLine()?.Trim() ?? "";
+
+                            int widthMm = string.IsNullOrEmpty(widthInput)
+                                ? 58 : int.Parse(widthInput);
+
+                            int heightMm = string.IsNullOrEmpty(heightInput)
+                                ? 60 : int.Parse(heightInput);
+
+                            if (widthMm < 25 || widthMm > 110 ||
+                                heightMm < 25 || heightMm > 200)
+                            {
+                                throw new ArgumentException(
+                                    "Недопустимый размер этикетки.");
+                            }
+
                             PrinterService.PrintTest(
-                                config.PrinterName);
+                                config.PrinterName,
+                                widthMm,
+                                heightMm);
 
                             Console.WriteLine(
                                 "Задание передано Windows.");

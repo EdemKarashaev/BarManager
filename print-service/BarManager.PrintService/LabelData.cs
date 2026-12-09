@@ -2,6 +2,9 @@ namespace BarManager.PrintService;
 
 internal sealed record LabelData
 {
+    public int WidthMm { get; init; } = 58;
+    public int HeightMm { get; init; } = 60;
+
     public string Name { get; init; } = "";
     public string Composition { get; init; } = "";
     public string YieldText { get; init; } = "";

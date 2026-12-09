@@ -13,29 +13,39 @@ internal static class LabelRenderer
         g.TextRenderingHint =
             TextRenderingHint.SingleBitPerPixelGridFit;
 
-        for (int step = 0; step <= 4; step++)
+        if (data.WidthMm < 25 || data.WidthMm > 110 ||
+            data.HeightMm < 25 || data.HeightMm > 200)
+            throw new LabelLayoutException(
+                "Недопустимый размер этикетки.");
+
+        int maxSteps = data.HeightMm < 50 ? 8 : 4;
+
+        for (int step = 0; step <= maxSteps; step++)
         {
             float scale = 1f - step * 0.05f;
 
-            if (Layout(g, data, scale, false) <= 56.5f)
+            if (Layout(g, data, scale, false) <= data.HeightMm - 3.5f)
             {
                 Layout(g, data, scale, true);
                 return;
             }
         }
 
-        throw new InvalidOperationException(
-            "Текст не помещается на этикетке 58 × 60 мм.");
+        throw new LabelLayoutException(
+            $"Текст не помещается на этикетке " +
+            $"{data.WidthMm} × {data.HeightMm} мм.");
     }
 
     private static float Layout(
         Graphics g, LabelData data,
         float scale, bool draw)
     {
-        const float x = 3.8f;
-        const float width = 50.4f;
+        bool compact = data.HeightMm < 50;
+        float x = compact ? 2.8f : 3.8f;
+        float width = data.WidthMm - x * 2;
 
-        float y = 3.8f;
+        float y = compact ? 2.8f : 3.8f;
+        float spacing = compact ? 0.45f : 1f;
 
         using var brand = new Font(
             "Arial", 14 * scale, FontStyle.Bold);
@@ -89,17 +99,17 @@ internal static class LabelRenderer
         {
             y += Block(
                 text, font, x, y, width, centered);
-            y += gap * scale;
+            y += gap * scale * spacing;
         }
 
         void Line()
         {
-            y += 0.65f * scale;
+            y += 0.65f * scale * spacing;
 
             if (draw)
                 g.DrawLine(pen, x, y, x + width, y);
 
-            y += 0.9f * scale;
+            y += 0.9f * scale * spacing;
         }
 
         if (draw)
@@ -107,9 +117,9 @@ internal static class LabelRenderer
             using var path = new GraphicsPath();
 
             path.AddArc(2, 2, 3.6f, 3.6f, 180, 90);
-            path.AddArc(52.4f, 2, 3.6f, 3.6f, 270, 90);
-            path.AddArc(52.4f, 54.4f, 3.6f, 3.6f, 0, 90);
-            path.AddArc(2, 54.4f, 3.6f, 3.6f, 90, 90);
+            path.AddArc(data.WidthMm - 5.6f, 2, 3.6f, 3.6f, 270, 90);
+            path.AddArc(data.WidthMm - 5.6f, data.HeightMm - 5.6f, 3.6f, 3.6f, 0, 90);
+            path.AddArc(2, data.HeightMm - 5.6f, 3.6f, 3.6f, 90, 90);
 
             path.CloseFigure();
 
@@ -172,8 +182,17 @@ internal static class LabelRenderer
 
         y += 0.5f;
 
-        Text("Подпись: ______________________", body);
+        Text("Подпись: " +
+            new string('_', Math.Min(22,
+                Math.Max(5, (int)(width / 2)))),
+            body);
 
         return y;
     }
+}
+
+internal sealed class LabelLayoutException : Exception
+{
+    public LabelLayoutException(string message)
+        : base(message) { }
 }
