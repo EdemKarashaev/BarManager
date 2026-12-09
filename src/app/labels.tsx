@@ -537,7 +537,7 @@ export default function LabelsScreen() {
         </Text>
 
         <Text style={{ color: colors.muted }}>
-          Создание этикеток · 58 × 60 мм
+          Создание этикеток · {printer?.width_mm ?? location?.width_mm ?? 58} × {printer?.height_mm ?? location?.height_mm ?? 60} мм
         </Text>
 
         {loading && <ActivityIndicator />}
@@ -1005,7 +1005,10 @@ export default function LabelsScreen() {
               Предпросмотр этикетки
             </Text>
 
-            <LabelPreview data={{
+            <LabelPreview
+              widthMm={printer?.width_mm ?? location?.width_mm ?? 58}
+              heightMm={printer?.height_mm ?? location?.height_mm ?? 60}
+              data={{
               name,
               composition,
               yieldText,

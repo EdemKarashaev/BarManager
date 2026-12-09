@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
 
 export type LabelPreviewData = {
   name: string;
@@ -16,149 +17,231 @@ export type LabelPreviewData = {
 
 export function LabelPreview({
   data,
+  widthMm = 58,
+  heightMm = 60,
 }: {
   data: LabelPreviewData;
+  widthMm?: number;
+  heightMm?: number;
 }) {
+  const [availableWidth, setAvailableWidth] = useState(280);
+  const [contentHeight, setContentHeight] = useState(0);
+
+  const width = Math.min(availableWidth, 480);
+  const height = width * heightMm / widthMm;
+  const unit = width / widthMm;
+  const compact = heightMm < 50;
+
+  const padding = unit * (compact ? 2.8 : 3.8);
+  const innerWidth = Math.max(1, width - padding * 2);
+  const innerHeight = Math.max(1, height - padding * 2);
+
+  const fit = contentHeight > 0
+    ? Math.min(1, innerHeight / contentHeight)
+    : 1;
+
+  const base = unit * 0.352778;
+
+  const body = {
+    color: '#000000',
+    fontSize: 7 * base,
+  };
+
+  const small = {
+    ...body,
+    fontSize: 6.5 * base,
+  };
+
+  const bold = {
+    fontWeight: '700' as const,
+  };
+
+  const gap = unit * (compact ? 0.3 : 0.65);
+
+  function line() {
+    return (
+      <View style={{
+        height: Math.max(0.7, unit * 0.2),
+        backgroundColor: '#000000',
+        marginVertical: gap,
+      }}/>
+    );
+  }
+
   return (
-    <View style={s.container}>
-      <View style={s.label}>
-        <Text style={s.brand}>KETCH UP</Text>
+    <View
+      style={{
+        width: '100%',
+        maxWidth: 480,
+        alignSelf: 'center',
+        gap: 8,
+      }}
+      onLayout={e => {
+        setAvailableWidth(e.nativeEvent.layout.width);
+      }}
+    >
+      <View style={{
+        width,
+        height,
+        alignSelf: 'center',
+        backgroundColor: '#FFFFFF',
+      }}>
+        <View style={{
+          position: 'absolute',
+          top: unit * 2,
+          bottom: unit * 2,
+          left: unit * 2,
+          right: unit * 2,
+          borderWidth: Math.max(1, unit * 0.32),
+          borderColor: '#000000',
+          borderRadius: unit * 1.8,
+        }}/>
 
-        <Text style={s.subtitle}>
-          ПРОДУКЦИЯ СОБСТВЕННОГО ПРИГОТОВЛЕНИЯ
-        </Text>
+        <View style={{
+          position: 'absolute',
+          left: padding,
+          top: padding,
+          width: innerWidth,
+          height: innerHeight,
+        }}>
+          <View
+            onLayout={e => {
+              setContentHeight(
+                e.nativeEvent.layout.height
+              );
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: innerWidth,
+              gap,
+              transformOrigin: 'top left',
+              transform: [{ scale: fit }],
+            }}
+          >
+            <Text style={{
+              ...bold,
+              color: '#000000',
+              fontSize: 14 * base,
+              textAlign: 'center',
+            }}>
+              KETCH UP
+            </Text>
 
-        <View style={s.line}/>
+            {line()}
 
-        <Text style={s.name}>
-          {data.name.toUpperCase()}
-        </Text>
+            <Text style={{
+              color: '#000000',
+              fontSize: 5.2 * base,
+              textAlign: 'center',
+            }}>
+              ПРОДУКЦИЯ СОБСТВЕННОГО ПРИГОТОВЛЕНИЯ
+            </Text>
 
-        <View style={s.line}/>
+            <Text style={{
+              ...bold,
+              color: '#000000',
+              fontSize: 11 * base,
+              textAlign: 'center',
+            }}>
+              {data.name.toUpperCase()}
+            </Text>
 
-        <Text style={s.text}>
-          <Text style={s.bold}>Состав: </Text>
-          {data.composition || '—'}
-        </Text>
+            {line()}
 
-        <Text style={s.text}>
-          <Text style={s.bold}>Выход порции: </Text>
-          {data.yieldText || '—'}
-        </Text>
+            <Text style={body}>
+              <Text style={bold}>Состав: </Text>
+              {data.composition || '—'}
+            </Text>
 
-        {!!data.alcoholStrength && (
-          <Text style={s.text}>
-            <Text style={s.bold}>Крепость: </Text>
-            {data.alcoholStrength}
-          </Text>
-        )}
+            <Text style={body}>
+              <Text style={bold}>Выход порции: </Text>
+              {data.yieldText || '—'}
+            </Text>
 
-        <Text style={s.text}>
-          <Text style={s.bold}>Температура: </Text>
-          {data.temperature || '—'}
-        </Text>
+            {!!data.alcoholStrength && (
+              <Text style={{ ...body, ...bold }}>
+                Крепость: {data.alcoholStrength}
+              </Text>
+            )}
 
-        <Text style={s.text}>
-          <Text style={s.bold}>Хранение: </Text>
-          {data.conditions || '—'}
-        </Text>
+            <Text style={small}>
+              Температура: {data.temperature || '—'}
+            </Text>
 
-        <Text style={s.text}>
-          <Text style={s.bold}>Срок хранения: </Text>
-          {data.shelfLife || '—'}
-        </Text>
+            <Text style={small}>
+              Хранение: {data.conditions || '—'}
+            </Text>
 
-        <View style={s.line}/>
+            <Text style={small}>
+              Срок хранения: {data.shelfLife || '—'}
+            </Text>
 
-        <Text style={s.date}>
-          Изготовлено: {data.manufacturedAt || '—'}
-        </Text>
+            {line()}
 
-        <Text style={s.expiry}>
-          ГОДЕН ДО: {data.expiresAt || '—'}
-        </Text>
+            <View style={{
+              flexDirection: 'row',
+              gap: unit * 2,
+            }}>
+              <View style={{ flex: 1, gap }}>
+                <Text style={{ ...body, ...bold }}>
+                  ИЗГОТОВЛЕНО
+                </Text>
+                <Text style={small}>
+                  {data.manufacturedAt || '—'}
+                </Text>
+              </View>
 
-        <View style={s.line}/>
+              <View style={{ flex: 1, gap }}>
+                <Text style={{ ...body, ...bold }}>
+                  ГОДЕН ДО
+                </Text>
+                <Text style={{ ...body, ...bold }}>
+                  {data.expiresAt || '—'}
+                </Text>
+              </View>
+            </View>
 
-        <Text style={s.text}>
-          Ресторан: {data.restaurant || '—'}
-        </Text>
+            {line()}
 
-        <Text style={s.text}>
-          Сотрудник: {data.employee || '—'}
-        </Text>
+            <Text style={small}>
+              Ресторан: {data.restaurant || '—'}
+            </Text>
 
-        <Text style={s.signature}>
-          Подпись: __________________
-        </Text>
+            <Text style={small}>
+              Сотрудник: {data.employee || '—'}
+            </Text>
+
+            <Text style={body}>
+              Подпись: {'_'.repeat(
+                Math.min(22, Math.max(5,
+                  Math.floor((widthMm - 7.6) / 2)
+                ))
+              )}
+            </Text>
+          </View>
+        </View>
       </View>
+
+      <Text style={{
+        color: '#888888',
+        fontSize: 12,
+        textAlign: 'center',
+      }}>
+        {widthMm} × {heightMm} мм
+      </Text>
+
+      {fit < (compact ? 0.6 : 0.8) && (
+        <Text style={{
+          color: '#C77A30',
+          fontSize: 12,
+          textAlign: 'center',
+        }}>
+          Много текста для выбранного размера.
+          Проверьте читаемость при тестовой печати.
+        </Text>
+      )}
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  container: {
-    width: '100%',
-    maxWidth: 360,
-    alignSelf: 'center',
-    backgroundColor: '#FFFFFF',
-    padding: 10,
-    borderRadius: 4,
-  },
-  label: {
-    minHeight: 340,
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    borderRadius: 6,
-    padding: 12,
-    gap: 5,
-  },
-  brand: {
-    color: '#000000',
-    fontSize: 28,
-    fontWeight: '900',
-    textAlign: 'center',
-    letterSpacing: 1,
-  },
-  subtitle: {
-    color: '#000000',
-    fontSize: 8,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  name: {
-    color: '#000000',
-    fontSize: 22,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  line: {
-    height: 1,
-    backgroundColor: '#000000',
-    marginVertical: 3,
-  },
-  text: {
-    color: '#000000',
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  bold: {
-    fontWeight: '700',
-  },
-  date: {
-    color: '#000000',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  expiry: {
-    color: '#000000',
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  signature: {
-    color: '#000000',
-    fontSize: 13,
-    marginTop: 8,
-    marginBottom: 4,
-  },
-});

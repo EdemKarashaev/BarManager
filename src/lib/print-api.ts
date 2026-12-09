@@ -7,6 +7,8 @@ export type PrintLocation = {
   device_id: string | null;
   last_seen_at: string | null;
   online: boolean;
+  width_mm: number;
+  height_mm: number;
 };
 
 export type PrintContext = {
@@ -68,8 +70,32 @@ async function rpc<T>(
   return data as T;
 }
 
-export function fetchPrintContext() {
-  return rpc<PrintContext>('bm_print_context');
+export async function fetchPrintContext() {
+  const context = await rpc<PrintContext>('bm_print_context');
+
+  if (!context.locations.length) return context;
+
+  const { data, error } = await supabase
+    .from('print_label_sizes')
+    .select('location_id,width_mm,height_mm')
+    .in('location_id', context.locations.map(l => l.id));
+
+  if (error) throw new Error(error.message);
+
+  return {
+    ...context,
+    locations: context.locations.map(location => {
+      const size = data?.find(
+        row => row.location_id === location.id
+      );
+
+      return {
+        ...location,
+        width_mm: size?.width_mm ?? 58,
+        height_mm: size?.height_mm ?? 60,
+      };
+    }),
+  };
 }
 
 export function enqueuePrint(
