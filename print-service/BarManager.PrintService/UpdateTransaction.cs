@@ -5,6 +5,8 @@ namespace BarManager.PrintService;
 
 internal sealed record UpdateTransaction
 {
+    public bool Committed { get; init; }
+
     public string PreviousVersion { get; init; } = "";
     public string TargetVersion { get; init; } = "";
     public string PreviousSha256 { get; init; } = "";
@@ -60,6 +62,15 @@ internal sealed record UpdateTransaction
         stream.Flush(flushToDisk: true);
     }
 
+    public static void Commit()
+    {
+        var state = Load()
+            ?? throw new InvalidOperationException(
+                "Состояние установки отсутствует.");
+
+        (state with { Committed = true }).Save();
+    }
+
     public static void Complete()
     {
         File.Delete(StatePath);
@@ -86,6 +97,23 @@ internal sealed record UpdateTransaction
             File.Delete(TestingPath);
             File.Delete(executable + ".incoming");
             File.Delete(backup);
+            return;
+        }
+
+        if (state.Committed)
+        {
+            if (!File.Exists(executable) ||
+                !UpdateSignature.VerifyFile(
+                    executable, state.TargetSha256))
+            {
+                throw new InvalidDataException(
+                    "Установленная версия повреждена.");
+            }
+
+            File.Delete(backup);
+            File.Delete(executable + ".incoming");
+
+            Complete();
             return;
         }
 

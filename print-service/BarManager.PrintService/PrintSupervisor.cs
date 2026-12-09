@@ -149,13 +149,23 @@ internal static class PrintSupervisor
                                                 "Новая версия не готова.");
                                         }
 
-                                        UpdateTransaction.Complete();
+                                        UpdateTransaction.Commit();
 
                                         current = target;
 
-                                        File.Delete(
-                                            UpdateFiles.BackupPath(
-                                                executable));
+                                        try
+                                        {
+                                            File.Delete(
+                                                UpdateFiles.BackupPath(
+                                                    executable));
+
+                                            UpdateTransaction.Complete();
+                                        }
+                                        catch (Exception cleanupError)
+                                        {
+                                            Log("Очистка отложена: " +
+                                                cleanupError.Message);
+                                        }
 
                                         Log($"Обновление {current} завершено.");
                                     }
