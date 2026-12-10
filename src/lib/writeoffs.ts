@@ -28,6 +28,16 @@ export type WriteoffEntry = {
   comment: string;
   photo: string | null;
 };
+export type WriteoffExtraDraft = {
+  work_date: string;
+  item_key: string;
+  name: string;
+  unit: string;
+  quantity: string;
+  comment: string;
+  photo_path: string;
+};
+
 export type WriteoffDay = {
   work_date: string;
   status: 'pending' | 'approved' | 'draft';
@@ -94,6 +104,38 @@ export function writeoffError(error: unknown) {
     return error.message;
   }
   return 'Не удалось сохранить данные. Попробуйте ещё раз.';
+}
+
+const EXTRA_DRAFTS = 'bm_writeoff_extra_drafts';
+
+export async function fetchWriteoffExtraDrafts(location: string, userId: string, first: string, end: string) {
+  const { data, error } = await supabase.from(EXTRA_DRAFTS)
+    .select('work_date,item_key,name,unit,quantity,comment,photo_path')
+    .eq('location_id', location).eq('user_id', userId)
+    .gte('work_date', first).lt('work_date', end).order('item_key');
+  if (error) throw error;
+  return (data ?? []) as WriteoffExtraDraft[];
+}
+
+export async function saveWriteoffExtraDraft(location: string, userId: string, draft: WriteoffExtraDraft) {
+  const { error } = await supabase.from(EXTRA_DRAFTS).upsert({ location_id: location, user_id: userId, ...draft });
+  if (error) throw error;
+}
+
+export async function updateWriteoffExtraDraft(
+  location: string, userId: string, date: string, key: string, photoPath: string,
+  values: Partial<Pick<WriteoffExtraDraft, 'quantity' | 'comment'>>,
+) {
+  const { error } = await supabase.from(EXTRA_DRAFTS).update(values)
+    .eq('location_id', location).eq('user_id', userId).eq('work_date', date)
+    .eq('item_key', key).eq('photo_path', photoPath);
+  if (error) throw error;
+}
+
+export async function removeWriteoffExtraDraft(location: string, userId: string, date: string, key: string) {
+  const { error } = await supabase.from(EXTRA_DRAFTS).delete()
+    .eq('location_id', location).eq('user_id', userId).eq('work_date', date).eq('item_key', key);
+  if (error) throw error;
 }
 
 export async function fetchWriteoffLocations() {
@@ -223,7 +265,10 @@ export function writeoffReportRows(
   rules: WriteoffRule[], days: WriteoffDay[], catalog: WriteoffCatalogItem[],
 ) {
   const byKey = new Map(catalog.map(item => ['c:' + item.code, item]));
-  const rows = new Map(rules.map(rule => [rule.item_key, rule]));
+  const used = new Set(days.flatMap(day => Object.keys(day.entries)));
+  const rows = new Map(rules.filter(rule => (
+    rule.show_daily || rule.item_key.startsWith('t:') || rule.default_quantity !== null || used.has(rule.item_key)
+  )).map(rule => [rule.item_key, rule]));
   for (const day of days) {
     for (const [key, entry] of Object.entries(day.entries)) {
       if (!rows.has(key)) {
