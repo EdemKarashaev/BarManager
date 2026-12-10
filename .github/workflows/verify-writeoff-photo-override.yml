@@ -76,7 +76,7 @@ jobs:
             await assert.rejects(save('c:extra',{quantity:1,forced_without_photo:true}),/прикрепите фото/i);
             await save('c:extra',{quantity:2,forced_without_photo:true});
             assert.equal(await marked('c:extra'),true);
-            await db.exec("delete from public.bm_writeoff_days");
+            await db.exec("delete from public.bm_writeoff_days; delete from public.bm_writeoff_rules where item_key='c:extra'");
             await save('c:daily',{quantity:1});
             assert.equal(await marked('c:daily'),false);
             await db.exec("delete from public.bm_writeoff_days");
