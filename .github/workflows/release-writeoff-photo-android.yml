@@ -1,0 +1,38 @@
+name: Release Bar Manager Android 1.2.7
+on:
+  push:
+    branches: [release/writeoff-photo-1.2.7]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that Expo CI access is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Expo CI authentication is unavailable. Configure the repository secret EXPO_TOKEN."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b0a5d74dac9bb2f621a561964e3541ca86e7876
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the release
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+      - name: Publish Android OTA to preview
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >
+          npx --yes eas-cli@latest update
+          --channel preview --platform android --environment preview
+          --message 'Bar Manager 1.2.7: обязательное фото в дополнительных списаниях'
+          --non-interactive --json
