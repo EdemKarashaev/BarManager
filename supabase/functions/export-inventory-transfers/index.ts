@@ -31,8 +31,8 @@ Deno.serve(async (request) => {
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-  if (request.method !== 'GET') {
-    return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
   }
   if (!secret || !start || !url || !serviceKey || !Number.isFinite(Date.parse(start))) {
     return new Response(null, { status: 503, headers });
@@ -43,6 +43,28 @@ Deno.serve(async (request) => {
   const expected = encoder.encode(`Bearer ${secret}`);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     return new Response(null, { status: 401, headers });
+  }
+
+  if (request.method === 'POST') {
+    try {
+      const raw = await request.text();
+      if (raw.length > 200000) return new Response(null, {status: 413, headers});
+      const payload = JSON.parse(raw);
+      if (!Array.isArray(payload.rows) || payload.rows.length > 200)
+        return new Response(null, {status: 400, headers});
+      const results = [];
+      for (const row of payload.rows) {
+        const response = await fetch(new URL('/rest/v1/rpc/import_sheet_inventory_transfer', url), {
+          method: 'POST',
+          headers: {apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json'},
+          body: JSON.stringify({p_row: row}),
+        });
+        results.push({key: row.key, ok: response.ok, result: await response.json()});
+      }
+      return Response.json(results, {headers});
+    } catch {
+      return new Response(null, {status: 400, headers});
+    }
   }
 
   const query = new URL('/rest/v1/inventory_transfer_items', url);
