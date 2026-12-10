@@ -1,0 +1,87 @@
+name: Verify write-off photo override
+on:
+  push:
+    branches: [verify/writeoff-threshold-photo-override]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7bdc50b99987006b4a4f8ff40765c78201ee064e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npx eslint src/components/writeoffs/daily.tsx src/components/writeoffs/monthly.tsx src/lib/writeoffs.ts
+      - name: Verify the photo rules for both roles in isolated Postgres
+        run: |
+          mkdir -p /tmp/photo-override-test
+          npm install --prefix /tmp/photo-override-test --no-audit --no-fund @electric-sql/pglite
+          cat > /tmp/photo-override-test/check.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { PGlite } from '@electric-sql/pglite';
+          const db = new PGlite();
+          const location = '00000000-0000-4000-8000-000000000001';
+          const user = '00000000-0000-4000-8000-000000000002';
+          const photo = [location,user,'00000000-0000-4000-8000-000000000003.jpg'].join('/');
+          const date = "(now() at time zone 'Europe/Moscow')::date";
+          await db.exec(`
+          create schema auth;
+          create schema storage;
+          create schema bm_writeoffs_private;
+          create function auth.uid() returns uuid language sql as $$ select '${user}'::uuid $$;
+          create table public.order_locations(id uuid primary key, is_active boolean);
+          create table public.bm_writeoff_days(location_id uuid, work_date date, revision int default 1, status text, entries jsonb, submitted_by uuid, approved_by uuid, updated_at timestamptz, unique(location_id, work_date));
+          create table public.bm_writeoff_rules(location_id uuid, item_key text, name text, unit text, sort_order int, is_active boolean default true, is_hidden boolean default false, show_daily boolean default false, threshold_key text, unique(location_id,item_key));
+          create table public.bm_writeoff_catalog(code text, name text, unit text, threshold_key text);
+          create table public.bm_writeoff_thresholds(threshold_key text, threshold numeric, default_quantity numeric);
+          create table public.bm_writeoff_alerts(user_id uuid, location_id uuid, work_date date, kind text, resolved boolean default false, seen boolean default false, created_at timestamptz, unique(user_id,location_id,work_date,kind));
+          create table storage.objects(bucket_id text, name text);
+          create function public.bm_writeoff_access(uuid) returns text language sql as $$ select current_setting('bm.test_role') $$;
+          create function bm_writeoffs_private.removed_writeoff_keys(uuid) returns text[] language sql as $$ select '{}'::text[] $$;
+          create function bm_writeoffs_private.hidden_writeoff_keys(uuid) returns text[] language sql as $$ select '{}'::text[] $$;
+          create function bm_writeoffs_private.can_rework_writeoff(text,date) returns boolean language sql as $$ select true $$;
+          create function bm_writeoffs_private.seniors(uuid) returns table(user_id uuid) language sql as $$ select auth.uid() $$;
+          insert into public.order_locations values ('${location}',true);
+          insert into public.bm_writeoff_catalog values ('extra','Дополнительная','шт','extra');
+          insert into public.bm_writeoff_rules(location_id,item_key,name,unit,show_daily,threshold_key) values ('${location}','c:daily','Ежедневная','шт',true,'daily');
+          insert into public.bm_writeoff_thresholds values ('extra',1,null),('daily',1,null);
+          insert into storage.objects values ('bar-writeoff-photos','${photo}');
+          `);
+          await db.exec(readFileSync('supabase/migrations/20261210125841_require_writeoff_threshold_photo.sql','utf8'));
+          async function save(key, entry) {
+            return db.query(`select public.bm_writeoff_save($1,${date},$2::jsonb,null)`,[location,JSON.stringify({[key]:entry})]);
+          }
+          async function marked(key) {
+            return (await db.query("select entries->$1->'forced_without_photo' as marker from public.bm_writeoff_days",[key])).rows[0].marker;
+          }
+          for(const role of ['bartender','senior']) {
+            await db.query("select set_config('bm.test_role',$1,false)",[role]);
+            await assert.rejects(save('c:daily',{quantity:2,comment:'Пояснение'}),/прикрепите фото/i);
+            await assert.rejects(save('c:daily',{quantity:2,forced_without_photo:'true'}),/прикрепите фото/i);
+            await save('c:daily',{quantity:2,photo});
+            assert.equal(await marked('c:daily'),false);
+            await db.exec("delete from public.bm_writeoff_days");
+            await save('c:daily',{quantity:2,forced_without_photo:true});
+            assert.equal(await marked('c:daily'),true);
+            await db.exec("delete from public.bm_writeoff_days");
+            await assert.rejects(save('c:extra',{quantity:1,forced_without_photo:true}),/прикрепите фото/i);
+            await save('c:extra',{quantity:2,forced_without_photo:true});
+            assert.equal(await marked('c:extra'),true);
+            await db.exec("delete from public.bm_writeoff_days");
+            await save('c:daily',{quantity:1});
+            assert.equal(await marked('c:daily'),false);
+            await db.exec("delete from public.bm_writeoff_days");
+          }
+          await db.close();
+          console.log('Photo required above threshold, explicit force flag and strict boundary passed for both roles.');
+          EOF
+          node /tmp/photo-override-test/check.mjs
