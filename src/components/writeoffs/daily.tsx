@@ -178,9 +178,9 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
         }
       }
       const params = { p_location: locationId, p_date: date, p_entries: entries };
-      const { error: rpcError } = existing
-        ? await supabase.rpc('bm_writeoff_save', { ...params, p_revision: existing.revision })
-        : await supabase.rpc('bm_writeoff_submit', params);
+      const { error: rpcError } = await supabase.rpc('bm_writeoff_save_v2', {
+        ...params, p_revision: existing?.revision ?? null,
+      });
       if (rpcError) throw rpcError;
       onSaved();
     } catch (reason) {
