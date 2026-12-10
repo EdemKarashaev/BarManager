@@ -24,6 +24,7 @@ type Transfer = {
   status: string;
   created_at: string;
   sent_at: string | null;
+  sender_comment: string | null;
 };
 
 type Location = {
@@ -56,7 +57,7 @@ const STATUS: Record<string, string> = {
 // November 2026 in Moscow time, matching the restaurants' calendar.
 const ARCHIVE_START = '2026-11-01T00:00:00+03:00';
 const ARCHIVE_END = '2026-12-01T00:00:00+03:00';
-const TRANSFER_COLUMNS = 'id,from_location_id,to_location_id,created_by,status,created_at,sent_at';
+const TRANSFER_COLUMNS = 'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment';
 
 async function loadArchivedTransfers(): Promise<Transfer[]> {
   const pageSize = 200;
@@ -340,6 +341,12 @@ export default function TransfersScreen() {
                   {formatDate(transfer.created_at)}
                 </Text>
 
+                {transfer.sender_comment ? (
+                  <Text style={styles.comment}>
+                    Комментарий отправителя: {transfer.sender_comment}
+                  </Text>
+                ) : null}
+
                 <View style={styles.statusRow}>
                   <Text
                     style={[
@@ -473,6 +480,11 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
   date: {
     color: getThemeC(bmMode).muted,
     fontSize: 12,
+    marginTop: 10,
+  },
+  comment: {
+    color: getThemeC(bmMode).white,
+    fontSize: 14,
     marginTop: 10,
   },
   statusRow: {
