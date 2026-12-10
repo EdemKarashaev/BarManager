@@ -125,12 +125,13 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
                   onPress={day ? () => setReview(date) : undefined} />
                 {rows.map(row => {
                   const entry = day?.entries[row.item_key];
+                  const thresholdExceeded = !!entry && row.threshold !== null && entry.quantity > row.threshold;
                   return (
                     <GridCell key={row.item_key} width={DATE_WIDTH}
                       label={entry ? format(entry.quantity) : '—'} subtitle={entry?.photo ? 'Фото' : entry?.comment ? 'Коммент.' : undefined}
-                      flagged={pending || (!!entry && row.threshold !== null && entry.quantity > row.threshold)}
+                      flagged={pending || thresholdExceeded} thresholdExceeded={thresholdExceeded}
                       onPress={date <= today ? () => setDialog({ kind: 'cell', row, date, day }) : undefined}
-                      accessibilityLabel={`${row.name}, ${writeoffDateLabel(date)}, ${format(entry?.quantity ?? null)}`} />
+                      accessibilityLabel={`${row.name}, ${writeoffDateLabel(date)}, ${format(entry?.quantity ?? null)}${thresholdExceeded ? ', выше порога' : ''}`} />
                   );
                 })}
               </View>
@@ -169,9 +170,9 @@ function format(value: number | null) {
   return value == null ? '—' : value.toLocaleString('ru-RU', { maximumFractionDigits: 6 });
 }
 
-function GridCell({ width, label, subtitle, accessibilityLabel, onPress, header = false, alignStart = false, flagged = false }: {
+function GridCell({ width, label, subtitle, accessibilityLabel, onPress, header = false, alignStart = false, flagged = false, thresholdExceeded = false }: {
   width: number; label: string; subtitle?: string; accessibilityLabel?: string; onPress?: () => void;
-  header?: boolean; alignStart?: boolean; flagged?: boolean;
+  header?: boolean; alignStart?: boolean; flagged?: boolean; thresholdExceeded?: boolean;
 }) {
   const { colors, mode } = useAppTheme();
   return (
@@ -183,7 +184,8 @@ function GridCell({ width, label, subtitle, accessibilityLabel, onPress, header 
       style={({ pressed }) => ({
         width, height: ROW_HEIGHT, justifyContent: 'center', alignItems: alignStart ? 'flex-start' : 'center',
         borderRightWidth: 1, borderBottomWidth: 1, borderColor: colors.border, paddingHorizontal: 5,
-        backgroundColor: pressed || header ? colors.surface : undefined,
+        backgroundColor: thresholdExceeded ? (mode === 'light' ? '#ffe0c9' : '#43271b')
+          : pressed || header ? colors.surface : undefined,
       })}
     >
       <Text numberOfLines={subtitle ? 1 : 2}
