@@ -1,3 +1,4 @@
+import { calculateVariantAlcohol, formatAlcoholStrength } from '@/lib/recipe-alcohol';
 import { usePermissions } from '@/lib/permissions';
 import { useAppTheme, type ThemeMode } from '@/providers/theme';
 import { RecipeCreate } from '@/components/recipe-create';
@@ -249,7 +250,7 @@ export default function RecipesScreen() {
         }}><Pressable accessibilityRole="button" accessibilityLabel={`Открыть ТТК: ${item.name || 'Без названия'}`} onPress={() => router.push({ pathname: '/recipes/[id]', params: { id: String(item.id) } })}
           style={({ pressed }) => [s.card, { flex: 1, borderLeftColor: item.status === 'active' ? palette.border : statusColors[item.status] || palette.border }, pressed && { opacity: 0.75 }]}>
           <Text style={s.category}>{recipeSection(item)}</Text>
-          <Text style={s.name}>{item.name || 'Без названия'}</Text>
+          <Text style={s.name}>{item.name || 'Без названия'}{(() => { const values = [...new Set(item.variants.map(calculateVariantAlcohol).filter((v): v is number => v !== null))]; return values.length ? ' · ' + values.map(formatAlcoholStrength).join(' / ') : ''; })()}</Text>
 
           <Badges recipe={item} />
           {!!item.archived_at &&

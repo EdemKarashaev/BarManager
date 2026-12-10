@@ -141,7 +141,7 @@ export default function RecipeScreen() {
       desktop && s.desktopContent,
     ]}>
       <Text style={ui.eyebrow}>{recipe.category?.name || 'ТТК'}</Text>
-      <Text style={ui.title}>{recipe.name || 'Без названия'}</Text>
+      <Text style={ui.title}>{recipe.name || 'Без названия'}{alcoholStrength != null ? ' · ' + formatAlcoholStrength(alcoholStrength) : ''}</Text>
       <Badges recipe={recipe} />
       {desktop && (
         <View style={{ gap: 8, marginBottom: 4 }}>

@@ -6,12 +6,12 @@ import {
   formatAlcoholStrength,
 } from '../src/lib/recipe-alcohol.ts';
 
-test('vodka infusion with minus one correction', () => {
+test('vodka infusion without arbitrary correction', () => {
   assert.equal(
     calculateAlcoholStrength([
       { quantity: 1000, unit: 'мл', abv: 40 },
     ], 1600, 'мл'),
-    24
+    25
   );
 });
 
@@ -21,7 +21,7 @@ test('multiple alcoholic ingredients', () => {
       { quantity: 500, unit: 'мл', abv: 40 },
       { quantity: 500, unit: 'мл', abv: 20 },
     ], 1000, 'мл'),
-    29
+    30
   );
 });
 
@@ -30,7 +30,7 @@ test('liters are converted to milliliters', () => {
     calculateAlcoholStrength([
       { quantity: 1, unit: 'л', abv: 40 },
     ], 2, 'л'),
-    19
+    20
   );
 });
 
@@ -52,12 +52,12 @@ test('invalid strength is rejected', () => {
   );
 });
 
-test('correction never produces negative strength', () => {
+test('small strength rounds to one decimal', () => {
   assert.equal(
     calculateAlcoholStrength([
       { quantity: 100, unit: 'мл', abv: 0.5 },
     ], 1000, 'мл'),
-    0
+    0.1
   );
 });
 
@@ -66,4 +66,8 @@ test('label uses decimal comma', () => {
     formatAlcoholStrength(24.5),
     '24,5% об.'
   );
+});
+
+test('filtered base yield determines final strength', () => {
+  assert.equal(calculateAlcoholStrength([{quantity:1000,unit:'мл',abv:50}],1900,'мл',undefined,900),23.7);
 });

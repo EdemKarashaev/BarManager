@@ -30,6 +30,7 @@ type VolumeVariant = {
   name: string;
   amount: string;
   batchYield: string;
+  alcoholYield: string;
   unit: string;
   items: Item[];
 };
@@ -66,6 +67,7 @@ export function RecipeCreate({
   const [serving, setServing] = useState('');
   const [amount, setAmount] = useState('');
   const [batchYield, setBatchYield] = useState('');
+  const [alcoholYield, setAlcoholYield] = useState('');
   const [yieldUnit, setYieldUnit] = useState('мл');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -82,6 +84,7 @@ export function RecipeCreate({
         name: 'Основной',
         amount,
         batchYield,
+        alcoholYield,
         unit: yieldUnit,
         items,
       }];
@@ -89,7 +92,7 @@ export function RecipeCreate({
 
     return variants.map((v, index) =>
       index === variantIndex
-        ? { ...v, items, amount, batchYield, unit: yieldUnit }
+        ? { ...v, items, amount, batchYield, alcoholYield, unit: yieldUnit }
         : v
     );
   }
@@ -105,6 +108,7 @@ export function RecipeCreate({
     setItems(selected.items);
     setAmount(selected.amount);
     setBatchYield(selected.batchYield);
+    setAlcoholYield(selected.alcoholYield);
     setYieldUnit(selected.unit);
   }
 
@@ -117,6 +121,7 @@ export function RecipeCreate({
       name: 'Объём ' + (next.length + 1),
       amount: '',
       batchYield: '',
+      alcoholYield: '',
       unit: 'мл',
       items: [emptyItem()],
     };
@@ -127,6 +132,7 @@ export function RecipeCreate({
     setItems(created.items);
     setAmount('');
     setBatchYield('');
+    setAlcoholYield('');
     setYieldUnit('мл');
   }
 
@@ -164,6 +170,7 @@ export function RecipeCreate({
     setServing('');
     setAmount('');
     setBatchYield('');
+    setAlcoholYield('');
     setYieldUnit('мл');
     setError('');
     setConfirmClose(false);
@@ -184,6 +191,7 @@ export function RecipeCreate({
             ? '' : String(v.yield_amount),
           batchYield: v.batch_yield_ml == null
             ? '' : String(v.batch_yield_ml),
+          alcoholYield: v.alcohol_yield_ml == null ? '' : String(v.alcohol_yield_ml),
           unit: v.yield_unit ?? '',
           items: v.items.map(i => ({
             id: i.id,
@@ -203,6 +211,7 @@ export function RecipeCreate({
         setItems(loaded[0].items);
         setAmount(loaded[0].amount);
         setBatchYield(loaded[0].batchYield);
+        setAlcoholYield(loaded[0].alcoholYield);
         setYieldUnit(loaded[0].unit);
       }
 
@@ -236,6 +245,7 @@ export function RecipeCreate({
       !!serving.trim() ||
       !!amount.trim() ||
       !!batchYield.trim() ||
+      !!alcoholYield.trim() ||
       items.some(i =>
         !!i.name.trim() || !!i.quantity.trim()
       );
@@ -283,6 +293,7 @@ export function RecipeCreate({
         !v.items.length ||
         v.items.length > 200 ||
         (v.amount.trim() && !validNumber(v.amount)) ||
+        (v.alcoholYield.trim() && (!validNumber(v.alcoholYield) || !v.batchYield.trim() || Number(v.alcoholYield.replace(',', '.')) <= 0 || Number(v.alcoholYield.replace(',', '.')) > Number(v.batchYield.replace(',', '.')))) ||
         (v.batchYield.trim() && (
           !validNumber(v.batchYield) ||
           Number(v.batchYield.replace(',', '.')) <= 0 ||
@@ -329,6 +340,7 @@ export function RecipeCreate({
       name: v.name.trim(),
       yield_amount: numeric(v.amount),
       batch_yield_ml: numeric(v.batchYield),
+      alcohol_yield_ml: numeric(v.alcoholYield),
       yield_unit: v.unit.trim(),
       items: v.items.map(i => {
         const matches = ingredients.filter(x =>
@@ -758,13 +770,15 @@ export function RecipeCreate({
 
             </>
 
-            {(type === 'prep' || !!batchYield) && <>
+            {(type === 'prep' || !!batchYield || !!alcoholYield) && <>
+              <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>Выход алкогольной основы, мл</Text>
+              <TextInput editable={!busy} value={alcoholYield} onChangeText={setAlcoholYield} keyboardType="decimal-pad" placeholder="После фильтрации, до разбавления" placeholderTextColor={colors.muted} style={inputStyle} />
               <Text style={{
                 color: colors.text,
                 fontWeight: '700',
                 marginTop: 6,
               }}>
-                Выход всей партии, мл
+                Выход готового изделия, мл
               </Text>
 
               <TextInput
