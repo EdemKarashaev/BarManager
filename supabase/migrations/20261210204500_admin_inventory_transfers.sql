@@ -153,3 +153,32 @@ create trigger require_senior_for_admin_transfer_receipt
 before update of status on public.inventory_transfers
 for each row when (old.status is distinct from new.status)
 execute function public.require_senior_for_admin_transfer_receipt();
+
+create policy inventory_transfers_read_own_admin on public.inventory_transfers
+for select to authenticated
+using (created_by = (select auth.uid()) and (select public.bm_is_admin()));
+
+create function public.get_inventory_transfer_locations(p_active_only boolean default false)
+returns table(id uuid, name text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select l.id, l.name::text
+  from public.order_locations l
+  where public.bm_has_permission('transfers', 1)
+    and (not p_active_only or l.is_active)
+    and (
+      (l.is_active and public.bm_is_admin())
+      or exists (
+        select 1 from public.inventory_transfers t
+        where l.id in (t.from_location_id, t.to_location_id)
+          and public.can_view_inventory_transfer(t.from_location_id, t.to_location_id)
+      )
+    )
+  order by l.name;
+$$;
+
+revoke all on function public.get_inventory_transfer_locations(boolean) from public, anon, authenticated;
+grant execute on function public.get_inventory_transfer_locations(boolean) to authenticated;
