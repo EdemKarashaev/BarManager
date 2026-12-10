@@ -24,6 +24,7 @@ type Transfer = {
   status: string;
   created_at: string;
   sent_at: string | null;
+  sender_comment: string | null;
 };
 
 type Location = {
@@ -85,7 +86,7 @@ export default function TransfersScreen() {
           supabase
             .from('inventory_transfers')
             .select(
-              'id,from_location_id,to_location_id,created_by,status,created_at,sent_at'
+              'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment'
             )
             .order('created_at', { ascending: false })
             .limit(200),
@@ -325,6 +326,12 @@ export default function TransfersScreen() {
                   {formatDate(transfer.created_at)}
                 </Text>
 
+                {transfer.sender_comment ? (
+                  <Text style={styles.comment}>
+                    Комментарий отправителя: {transfer.sender_comment}
+                  </Text>
+                ) : null}
+
                 <View style={styles.statusRow}>
                   <Text
                     style={[
@@ -452,6 +459,11 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
   date: {
     color: getThemeC(bmMode).muted,
     fontSize: 12,
+    marginTop: 10,
+  },
+  comment: {
+    color: getThemeC(bmMode).white,
+    fontSize: 14,
     marginTop: 10,
   },
   statusRow: {
