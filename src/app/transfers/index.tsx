@@ -120,9 +120,7 @@ export default function TransfersScreen() {
 
           loadArchivedTransfers(),
 
-          supabase
-            .from('order_locations')
-            .select('id,name'),
+          supabase.rpc('get_inventory_transfer_locations'),
 
           supabase
             .from('order_user_access')
