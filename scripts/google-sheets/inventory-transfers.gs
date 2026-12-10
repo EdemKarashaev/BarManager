@@ -84,12 +84,13 @@ function importWorkingTransfers(url, token) {
   const values = range.getValues(), colors = range.getBackgrounds(), notes = range.getNotes();
   const jobs = [];
   let sender = '';
+  const seenKeys = new Set();
   for (let i=2;i<values.length;i++) {
     const row=values[i];
     if(row[1]) sender=String(row[1]).trim();
     if(!sender || sender==='Хэппи' || !row[3]) continue;
     for(let j=6;j<20;j+=2) {
-      if(row[j]==='' || row[j]==null) continue;
+      if(row[j]==='' || row[j]==null) { if(row[j+1]!=='' && row[j+1]!=null) console.warn('Нет отправленного количества: '+sheet.getRange(i+1,j+1).getA1Notation()); continue; }
       const recipient=String(values[1][j]).trim();
       if(!recipient || recipient==='Хэппи') continue;
       const cell=sheet.getRange(i+1,j+1);
@@ -99,6 +100,8 @@ function importWorkingTransfers(url, token) {
       const note=notes[i][j]||'';
       const match=note.match(/BM_SYNC:([a-f0-9-]{36})/);
       const key=match?match[1]:Utilities.getUuid();
+      if(seenKeys.has(key)) { console.warn('Повтор UUID: '+cell.getA1Notation()); continue; }
+      seenKeys.add(key);
       if(!match) cell.setNote(note+(note?'\n':'')+'BM_SYNC:'+key);
       const green = [colors[i][j],colors[i][j+1]].some(isTransferGreen);
       const received=row[j+1]===''?null:Number(String(row[j+1]).replace(',','.'));
