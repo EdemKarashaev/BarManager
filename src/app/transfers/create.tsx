@@ -2,7 +2,8 @@ import { useAppTheme, type ThemeMode } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { randomUUID } from 'expo-crypto';
 import {
     ActivityIndicator,
     Alert,
@@ -52,8 +53,10 @@ export default function CreateTransferScreen() {
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [senderId, setSenderId] = useState<string | null>(null);
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
-  const [step, setStep] = useState<'restaurant' | 'products'>('restaurant');
+  const [step, setStep] = useState<'sender' | 'restaurant' | 'products'>('restaurant');
 
   const [search, setSearch] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -64,14 +67,21 @@ export default function CreateTransferScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [sendError, setSendError] = useState('');
+  const adminRequest = useRef<{ id: string; key: string } | null>(null);
 
   useEffect(() => {
     let active = true;
 
     async function load() {
       try {
+        const adminResult = await supabase.rpc('bm_is_admin');
+        if (adminResult.error) throw adminResult.error;
+        const admin = adminResult.data === true;
         const [locationsResult, productsResult] = await Promise.all([
-          supabase.rpc('get_inventory_destinations'),
+          admin
+            ? supabase.rpc('get_inventory_transfer_locations', { p_active_only: true })
+            : supabase.rpc('get_inventory_destinations'),
           supabase
             .from('inventory_nomenclature')
             .select('id,code,name,unit,category')
@@ -90,6 +100,8 @@ export default function CreateTransferScreen() {
           throw productsResult.error;
         }
 
+        setIsAdmin(admin);
+        if (admin) setStep('sender');
         setRestaurants(locationsResult.data ?? []);
         setProducts(productsResult.data ?? []);
       } catch (e) {
@@ -127,6 +139,8 @@ export default function CreateTransferScreen() {
   const restaurant = restaurants.find(
     (item) => item.id === restaurantId
   );
+
+  const sender = restaurants.find((item) => item.id === senderId);
 
   function addProduct() {
     if (!selectedProduct) return;
@@ -168,13 +182,34 @@ export default function CreateTransferScreen() {
   }
 
   async function sendTransfer() {
-    if (!restaurantId || cart.length === 0 || sending) return;
+    if (!restaurantId || (isAdmin && !senderId) || cart.length === 0 || sending) return;
 
     setSending(true);
+    setSendError('');
     let draftId: string | null = null;
 
     try {
       const senderComment = comment.trim();
+      if (isAdmin) {
+        const payload = {
+          p_from_location_id: senderId,
+          p_to_location_id: restaurantId,
+          p_items: cart.map((item) => ({ product_id: item.product.id, quantity: item.quantity })),
+          p_comment: senderComment || null,
+        };
+        const key = JSON.stringify(payload);
+        if (adminRequest.current?.key !== key) {
+          adminRequest.current = { id: randomUUID(), key };
+        }
+        const { error: sendError } = await supabase.rpc('send_admin_inventory_transfer', {
+          ...payload,
+          p_request_id: adminRequest.current.id,
+        });
+        if (sendError) throw new Error(sendError.message);
+        router.replace('/transfers');
+        return;
+      }
+
       const created = senderComment
         ? await supabase.rpc('create_inventory_transfer_with_comment', {
             p_to_location_id: restaurantId,
@@ -212,6 +247,11 @@ export default function CreateTransferScreen() {
       );
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+
+      if (isAdmin) {
+        setSendError(message);
+        return;
+      }
 
       Alert.alert(
         'Не удалось завершить отправку',
@@ -261,8 +301,11 @@ export default function CreateTransferScreen() {
     <SafeAreaView style={styles.screen}>
       <Pressable
         onPress={() => {
+          if (sending) return;
           if (step === 'products') {
             setStep('restaurant');
+          } else if (isAdmin && step === 'restaurant') {
+            setStep('sender');
           } else {
             router.back();
           }
@@ -273,37 +316,47 @@ export default function CreateTransferScreen() {
 
       <Text style={styles.title}>Новое перемещение</Text>
 
-      {step === 'restaurant' ? (
+      {step !== 'products' ? (
         <>
           <Text style={styles.subtitle}>
-            Выберите ресторан-получатель
+            {step === 'sender' ? 'Выберите ресторан-отправитель' : 'Выберите ресторан-получатель'}
           </Text>
 
           <ScrollView style={styles.scroll}>
-            {restaurants.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => setRestaurantId(item.id)}
-                style={[
-                  styles.card,
-                  restaurantId === item.id && styles.selectedCard,
-                ]}
-              >
-                <Text style={styles.cardTitle}>{item.name}</Text>
-                <Text style={styles.check}>
-                  {restaurantId === item.id ? '✓' : '○'}
-                </Text>
-              </Pressable>
-            ))}
+            {restaurants.filter((item) => step === 'sender' || item.id !== senderId).map((item) => {
+              const selected = (step === 'sender' ? senderId : restaurantId) === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => {
+                    if (step === 'sender') {
+                      setSenderId(item.id);
+                      if (restaurantId === item.id) setRestaurantId(null);
+                    } else {
+                      setRestaurantId(item.id);
+                    }
+                  }}
+                  style={[
+                    styles.card,
+                    selected && styles.selectedCard,
+                  ]}
+                >
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.check}>
+                    {selected ? '✓' : '○'}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
 
           <Pressable
-            disabled={!restaurantId}
+            disabled={!(step === 'sender' ? senderId : restaurantId)}
             style={[
               styles.button,
-              !restaurantId && styles.disabled,
+              !(step === 'sender' ? senderId : restaurantId) && styles.disabled,
             ]}
-            onPress={() => setStep('products')}
+            onPress={() => setStep(step === 'sender' ? 'restaurant' : 'products')}
           >
             <Text style={styles.buttonText}>Продолжить</Text>
           </Pressable>
@@ -311,7 +364,7 @@ export default function CreateTransferScreen() {
       ) : (
         <>
           <Text style={styles.subtitle}>
-            Получатель: {restaurant?.name}
+            {isAdmin ? `${sender?.name} → ${restaurant?.name}` : `Получатель: ${restaurant?.name}`}
           </Text>
 
           <Text style={styles.count}>
@@ -446,13 +499,14 @@ export default function CreateTransferScreen() {
             />
           </ScrollView>
 
+          {sendError ? <Text style={styles.error}>{sendError}</Text> : null}
           <Pressable
             disabled={cart.length === 0 || sending}
             style={[
               styles.button,
               (cart.length === 0 || sending) && styles.disabled,
             ]}
-            onPress={confirmSend}
+            onPress={isAdmin ? () => void sendTransfer() : confirmSend}
           >
             {sending ? (
               <ActivityIndicator color={(bmMode === 'light' ? '#111111' : "#FFFFFF")} />

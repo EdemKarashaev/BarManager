@@ -120,9 +120,7 @@ export default function TransfersScreen() {
 
           loadArchivedTransfers(),
 
-          supabase
-            .from('order_locations')
-            .select('id,name'),
+          supabase.rpc('get_inventory_transfer_locations'),
 
           supabase
             .from('order_user_access')
@@ -359,6 +357,16 @@ export default function TransfersScreen() {
                       transfer.status}
                   </Text>
                 </View>
+
+                {transfer.status === 'pending_receipt' &&
+                  myLocations.includes(transfer.to_location_id) && (
+                    <Pressable
+                      style={styles.sendButton}
+                      onPress={() => router.push({ pathname: '/transfers/[id]', params: { id: transfer.id } })}
+                    >
+                      <Text style={styles.buttonText}>Открыть приёмку</Text>
+                    </Pressable>
+                  )}
 
                 {transfer.status === 'draft' &&
                   transfer.created_by === userId && (
