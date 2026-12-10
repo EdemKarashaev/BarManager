@@ -83,7 +83,7 @@ Deno.serve(async (request) => {
       if (!result.ok) throw new Error(`PostgREST returned ${result.status}`);
 
       const page: TransferItem[] = await result.json();
-      rows.push(...page);
+      rows.push(...page.filter(item => item.transfer.sender.name !== 'Хэппи' && item.transfer.recipient.name !== 'Хэппи'));
       if (page.length < pageSize) break;
       query.searchParams.set('id', `gt.${page[page.length - 1].id}`);
     }
