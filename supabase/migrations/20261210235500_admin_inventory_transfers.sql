@@ -257,10 +257,15 @@ BEGIN
     RAISE EXCEPTION 'Не все позиции проверены';
   END IF;
 
-  SELECT user_id
-  INTO v_recipient
-  FROM public.order_user_access
-  WHERE location_id = v_transfer.to_location_id;
+  SELECT p.id INTO v_recipient
+  FROM public.profiles p
+  JOIN public.roles r ON r.id=p.role_id
+  JOIN public.role_permissions rp ON rp.role_id=r.id AND rp.section_key='transfers' AND rp.access_level>=2
+  WHERE r."Name"='Bartender'
+    AND (EXISTS (SELECT 1 FROM public.staff_locations sl WHERE sl.user_id=p.id AND sl.location_id=v_transfer.to_location_id)
+      OR (NOT EXISTS (SELECT 1 FROM public.staff_locations sl WHERE sl.user_id=p.id)
+        AND EXISTS (SELECT 1 FROM public.order_user_access a WHERE a.user_id=p.id AND a.location_id=v_transfer.to_location_id)))
+  ORDER BY p.id LIMIT 1;
 
   IF p_approve THEN
     v_status := 'completed';
