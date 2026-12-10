@@ -454,3 +454,8 @@ entrypoint = "./functions/manage-staff/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/web-push/index.ts"
+
+[functions.export-inventory-transfers]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/export-inventory-transfers/index.ts"
