@@ -80,7 +80,7 @@ export default function CreateTransferScreen() {
         const admin = adminResult.data === true;
         const [locationsResult, productsResult] = await Promise.all([
           admin
-            ? supabase.from('order_locations').select('id,name').eq('is_active', true).order('name')
+            ? supabase.rpc('get_inventory_transfer_locations', { p_active_only: true })
             : supabase.rpc('get_inventory_destinations'),
           supabase
             .from('inventory_nomenclature')
