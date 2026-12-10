@@ -1,0 +1,76 @@
+name: Verify write-off photo drafts
+on:
+  push:
+    branches: [verify/writeoff-photo-drafts]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b57c99af21f7a12aac2d371da6f4bbcc308aebf
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npx eslint src/app/writeoffs.tsx src/components/writeoffs/daily.tsx src/lib/writeoffs.ts
+      - name: Check draft storage and cleanup in isolated Postgres
+        run: |
+          mkdir -p /tmp/photo-draft-test
+          npm install --prefix /tmp/photo-draft-test --no-audit --no-fund @electric-sql/pglite
+          cat > /tmp/photo-draft-test/check.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { PGlite } from '@electric-sql/pglite';
+          const db = new PGlite();
+          const location = '00000000-0000-4000-8000-000000000001';
+          const user = '00000000-0000-4000-8000-000000000002';
+          const second = '00000000-0000-4000-8000-000000000003';
+          const photo = location + '/' + user + '/00000000-0000-4000-8000-000000000004.jpg';
+          const date = "(now() at time zone 'Europe/Moscow')::date";
+          await db.exec(`
+            create role anon;
+            create role authenticated;
+            create schema auth;
+            create schema storage;
+            create schema bm_writeoffs_private;
+            create table auth.users(id uuid primary key);
+            create table public.order_locations(id uuid primary key, is_active boolean);
+            create table storage.objects(bucket_id text, name text);
+            create table public.bm_writeoff_days(location_id uuid, work_date date, status text, entries jsonb);
+            create function auth.uid() returns uuid language sql as $$ select current_setting('bm.user_id', true)::uuid $$;
+            create function public.bm_writeoff_access(uuid) returns text language sql as $$ select 'bartender'::text $$;
+            create function public.bm_writeoff_catalog_at(uuid) returns table(code text) language sql as $$ select 'test'::text $$;
+            grant usage on schema auth,storage to authenticated;
+            grant select on public.order_locations,storage.objects to authenticated;
+            insert into auth.users values ('${user}'), ('${second}');
+            insert into public.order_locations values ('${location}',true);
+            insert into storage.objects values ('bar-writeoff-photos','${photo}');
+          `);
+          await db.exec(readFileSync('supabase/migrations/20261210120929_save_writeoff_photo_drafts.sql', 'utf8'));
+          await db.exec('set role authenticated');
+          await db.query("select set_config('bm.user_id',$1,false)",[user]);
+          const insert = (path) => db.query(`insert into public.bm_writeoff_extra_drafts
+            values ($1,${date},$2,'c:test','Позиция','л','','',$3)`,[location,user,path]);
+          await assert.rejects(insert(photo.replace('0004.jpg','0005.jpg')), /row-level security/);
+          await insert(photo);
+          await db.exec("update public.bm_writeoff_extra_drafts set quantity='1,5'");
+          assert.equal((await db.query('select quantity from public.bm_writeoff_extra_drafts')).rows[0].quantity,'1,5');
+          await db.query("select set_config('bm.user_id',$1,false)",[second]);
+          assert.equal((await db.query('select * from public.bm_writeoff_extra_drafts')).rows.length,0);
+          await db.exec('reset role');
+          await db.query("select set_config('bm.user_id',$1,false)",[user]);
+          await db.query(`insert into public.bm_writeoff_days values ($1,${date},'pending',$2::jsonb)`,[
+            location,JSON.stringify({'c:test':{photo,quantity:1.5}}),
+          ]);
+          assert.equal((await db.query('select * from public.bm_writeoff_extra_drafts')).rows.length,0);
+          await db.close();
+          console.log('Draft photo validation, ownership, empty quantity and transactional cleanup passed.');
+          EOF
+          node /tmp/photo-draft-test/check.mjs
