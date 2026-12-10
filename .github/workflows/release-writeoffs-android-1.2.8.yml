@@ -1,0 +1,35 @@
+name: Release Bar Manager Android 1.2.8
+on:
+  push:
+    branches: [release/writeoffs-1.2.8-current]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that Expo CI access is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: test -n "$EXPO_TOKEN"
+      - uses: actions/checkout@v4
+        with:
+          ref: 7e766132e04680dc3dd021e4925ae3f0398caee6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the release
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          node -e 'if(require("./app.json").expo.version!=="1.2.5"||require("./src/config/release.json").version!=="1.2.8")process.exit(1);'
+      - name: Publish Android OTA to preview
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >
+          npx --yes eas-cli@latest update
+          --channel preview --platform android --environment preview
+          --message 'Bar Manager 1.2.8: черновики с фото, пороги и явная отправка без фото'
+          --non-interactive --json
