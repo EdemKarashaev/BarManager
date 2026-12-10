@@ -360,6 +360,16 @@ export default function TransfersScreen() {
                   </Text>
                 </View>
 
+                {transfer.status === 'pending_receipt' &&
+                  myLocations.includes(transfer.to_location_id) && (
+                    <Pressable
+                      style={styles.sendButton}
+                      onPress={() => router.push({ pathname: '/transfers/[id]', params: { id: transfer.id } })}
+                    >
+                      <Text style={styles.buttonText}>Открыть приёмку</Text>
+                    </Pressable>
+                  )}
+
                 {transfer.status === 'draft' &&
                   transfer.created_by === userId && (
                     <Pressable
