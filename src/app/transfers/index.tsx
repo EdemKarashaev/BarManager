@@ -1,3 +1,4 @@
+import { TransferSummary } from '@/components/transfers/summary';
 import { useAppTheme, type ThemeMode } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
@@ -87,6 +88,7 @@ export default function TransfersScreen() {
   const styles = getThemestyles(bmMode);
 
   const [tab, setTab] = useState<Tab>('outgoing');
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [archivedTransfers, setArchivedTransfers] = useState<Transfer[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -274,6 +276,15 @@ export default function TransfersScreen() {
         </Text>
       </Pressable>
 
+      <Pressable
+        accessibilityRole="button"
+        style={styles.summaryButton}
+        onPress={() => setSummaryOpen(true)}
+      >
+        <Text style={styles.summaryButtonText}>Сводная таблица</Text>
+      </Pressable>
+      {summaryOpen && <TransferSummary onClose={() => setSummaryOpen(false)} />}
+
       <View style={styles.tabs}>
         {(
           [
@@ -416,7 +427,21 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 8,
+  },
+  summaryButton: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: getThemeC(bmMode).border,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 16,
+  },
+  summaryButtonText: {
+    color: getThemeC(bmMode).white,
+    fontSize: 13,
+    fontWeight: '700',
   },
   buttonText: {
     color: '#FFFFFF',
