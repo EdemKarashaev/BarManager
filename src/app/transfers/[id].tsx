@@ -7,10 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 type Transfer = {
   status: string;
+  from_location_id: string;
   to_location_id: string;
   sender_comment: string | null;
-  sender: { name: string };
-  recipient: { name: string };
 };
 
 type Item = {
@@ -22,7 +21,7 @@ type Item = {
 export default function TransferReceiptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useAppTheme();
-  const [document, setDocument] = useState<{ transfer: Transfer; items: Item[]; canReceive: boolean }>();
+  const [document, setDocument] = useState<{ transfer: Transfer; items: Item[]; route: string; canReceive: boolean }>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -38,17 +37,20 @@ export default function TransferReceiptScreen() {
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) throw new Error('Войдите в приложение');
-        const [transfer, items, access] = await Promise.all([
+        const [transfer, items, access, locations] = await Promise.all([
           supabase.from('inventory_transfers')
-            .select('status,to_location_id,sender_comment,sender:order_locations!inventory_transfers_from_location_id_fkey(name),recipient:order_locations!inventory_transfers_to_location_id_fkey(name)')
+            .select('status,from_location_id,to_location_id,sender_comment')
             .eq('id', id).single().overrideTypes<Transfer, { merge: false }>(),
           supabase.from('inventory_transfer_items')
             .select('id,sent_quantity,product:inventory_nomenclature(name,unit)')
             .eq('transfer_id', id).overrideTypes<Item[], { merge: false }>(),
           supabase.from('order_user_access').select('location_id').eq('user_id', user.id),
+          supabase.rpc('get_inventory_transfer_locations').overrideTypes<{ id: string; name: string }[], { merge: false }>(),
         ]);
-        if (transfer.error || items.error || access.error) throw new Error('Не удалось открыть перемещение');
+        if (transfer.error || items.error || access.error || locations.error) throw new Error('Не удалось открыть перемещение');
+        const name = (locationId: string) => locations.data.find((row) => row.id === locationId)?.name ?? 'Ресторан';
         if (active) setDocument({
+          route: `${name(transfer.data.from_location_id)} → ${name(transfer.data.to_location_id)}`,
           transfer: transfer.data,
           items: items.data,
           canReceive: access.data.some((row) => row.location_id === transfer.data.to_location_id),
@@ -90,7 +92,7 @@ export default function TransferReceiptScreen() {
         {loading ? <ActivityIndicator color={colors.accent} /> : document ? (
           <>
             <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>
-              {document.transfer.sender.name} → {document.transfer.recipient.name}
+              {document.route}
             </Text>
             {document.transfer.sender_comment ? (
               <Text style={{ color: colors.text }}>{document.transfer.sender_comment}</Text>
