@@ -8,8 +8,8 @@ import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
 import { WriteoffSettingsTable } from '@/components/writeoffs/settings';
 import { usePermissions } from '@/lib/permissions';
 import {
-  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffLocations,
-  fetchWriteoffRules, returnWriteoff, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffToday,
+  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffExtraDrafts, fetchWriteoffLocations,
+  fetchWriteoffRules, returnWriteoff, type WriteoffCatalogItem, type WriteoffDay, type WriteoffExtraDraft, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -106,7 +106,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
     setReturning(false);
     setDatePicker(false);
   }
-  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; version: number } | null>(null);
+  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; extraDrafts: WriteoffExtraDraft[]; version: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -127,10 +127,11 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
       senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
       admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
-    ]).then(([rules, days, pending, products]) => {
+      admin ? Promise.resolve([]) : fetchWriteoffExtraDrafts(location.id, userId, first, end),
+    ]).then(([rules, days, pending, products, extraDrafts]) => {
       if (active) {
         setError('');
-        setRecords({ rules, days, pending, products, version });
+        setRecords({ rules, days, pending, products, extraDrafts, version });
       }
     }, reason => {
       if (active) setError(writeoffError(reason));
@@ -138,7 +139,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [admin, focused, month, today, location.id, senior, version]);
+  }, [admin, focused, month, today, location.id, senior, userId, version]);
 
   const day = records?.days.find(item => item.work_date === date) ?? records?.pending.find(item => item.work_date === date);
   const canEdit = senior && !!day && day.status !== 'draft' && date.startsWith(today.slice(0, 7)) && date <= today;
@@ -193,6 +194,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
           {(senior || editing) && <WriteoffText>{editing ? 'Правка списания' : 'Списание'} · {writeoffDateLabel(date)}</WriteoffText>}
           <DailyWriteoffForm key={date + ':' + records.version + ':' + (day?.revision ?? 'new')}
             date={date} rules={records.rules} products={records.products} existing={editing ? day : undefined}
+            extraDrafts={records.extraDrafts.filter(item => item.work_date === date)}
             locationId={location.id} userId={userId} senior={senior}
             onCancel={editing ? () => setEditing(false) : undefined}
             onSaved={() => { setEditing(false); reload(); }} />
