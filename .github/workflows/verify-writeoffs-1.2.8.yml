@@ -34,6 +34,8 @@ jobs:
           const photo = [location,user,'00000000-0000-4000-8000-000000000003.jpg'].join('/');
           const date = "(now() at time zone 'Europe/Moscow')::date";
           await db.exec(`
+          create role anon;
+          create role authenticated;
           create schema auth;
           create schema storage;
           create schema bm_writeoffs_private;
