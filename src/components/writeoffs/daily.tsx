@@ -15,7 +15,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
   date: string; rules: WriteoffRule[]; products: WriteoffCatalogItem[]; existing?: WriteoffDay;
   locationId: string; userId: string; senior: boolean; onSaved: () => void; onCancel?: () => void;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, mode } = useAppTheme();
   const { width } = useWindowDimensions();
   const dailyRules = rules.filter(isDailyWriteoffRule);
   const [draft, setDraft] = useState<Record<string, Draft>>(() => existing
@@ -152,7 +152,10 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
                     accessibilityLabel={`Количество, ${rule.name}`}
                     editable={!busy} inputMode="decimal" selectTextOnFocus placeholder="—"
                     value={value.quantity} onChangeText={quantity => update(key, { quantity })}
-                    invalid={exceeded} style={{ width: width < 430 ? 62 : 84, textAlign: 'right' }}
+                    invalid={exceeded} style={[
+                      { width: width < 430 ? 62 : 84, textAlign: 'right' },
+                      exceeded && { backgroundColor: mode === 'light' ? '#ffe0c9' : '#43271b' },
+                    ]}
                   />
                   <WriteoffButton title="+" accessibilityLabel={`Увеличить количество, ${rule.name}`}
                     disabled={busy || Number(value.quantity.replace(',', '.')) >= 1000000}
