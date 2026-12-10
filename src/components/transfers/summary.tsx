@@ -79,8 +79,12 @@ export function TransferSummary({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    void load();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load();
+    });
     return () => {
+      active = false;
       request.current?.abort();
       request.current = null;
     };
