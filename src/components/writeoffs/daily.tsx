@@ -15,7 +15,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
   date: string; rules: WriteoffRule[]; products: WriteoffCatalogItem[]; existing?: WriteoffDay; extraDrafts: WriteoffExtraDraft[];
   locationId: string; userId: string; senior: boolean; onSaved: () => void; onCancel?: () => void;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, mode } = useAppTheme();
   const { width } = useWindowDimensions();
   const dailyRules = rules.filter(isDailyWriteoffRule);
   const [draft, setDraft] = useState<Record<string, Draft>>(() => {
@@ -127,11 +127,19 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
     }
   }
 
-  async function submit(empty = false) {
+  function needsThresholdPhoto(rule: WriteoffRule, quantity: number, value: Draft) {
+    const saved = existing?.entries[rule.item_key];
+    const unchanged = existing?.status !== 'draft' && saved?.quantity === quantity &&
+      saved.comment === value.comment.trim() && !saved.photo;
+    return rule.threshold !== null && quantity > rule.threshold &&
+      !value.photoUri && !value.photoPath && !unchanged;
+  }
+
+  async function submit(empty = false, forceWithoutPhoto = false) {
     setBusy(true);
     setError('');
     try {
-      const entries: Record<string, { quantity: number; comment: string; photo?: string }> = {};
+      const entries: Record<string, { quantity: number; comment: string; photo?: string; forced_without_photo?: boolean }> = {};
       if (!empty) {
         const filled = dailyRows.flatMap(rule => {
           const value = draft[rule.item_key] ?? EMPTY;
@@ -149,24 +157,24 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
           const comment = value.comment.trim();
           const hasPhoto = !!(value.photoUri || value.photoPath);
           const unchangedExtra = saved?.quantity === quantity && saved.comment === comment && !saved.photo;
-          if (extraKeys.has(rule.item_key) && !hasPhoto && !unchangedExtra) {
+          const requiresPhoto = needsThresholdPhoto(rule, quantity, value);
+          if (requiresPhoto && !forceWithoutPhoto) {
+            throw new Error(`Прикрепите фото для «${rule.name}» или отправьте списание принудительно.`);
+          }
+          const forced = requiresPhoto && forceWithoutPhoto;
+          if (extraKeys.has(rule.item_key) && !hasPhoto && !unchangedExtra && !forced) {
             throw new Error(`Прикрепите фото для «${rule.name}».`);
           }
-          const unchanged = saved?.quantity === quantity && !saved.comment && !saved.photo;
-          if (rule.threshold !== null && quantity > rule.threshold && !unchanged &&
-            !comment && !hasPhoto) {
-            throw new Error(`Добавьте комментарий или фото для «${rule.name}».`);
-          }
-          return [{ rule, value, quantity }];
+          return [{ rule, value, quantity, forced }];
         });
         if (!filled.length && !existing) throw new Error('Введите количество или выберите «Списаний не было».');
-        for (const { rule, value, quantity } of filled) {
+        for (const { rule, value, quantity, forced } of filled) {
           let photo = value.photoPath;
           if (!photo && value.photoUri) {
             photo = await uploadWriteoffPhoto(value.photoUri, locationId, userId);
             update(rule.item_key, { photoPath: photo });
           }
-          entries[rule.item_key] = { quantity, comment: value.comment.trim(), photo };
+          entries[rule.item_key] = { quantity, comment: value.comment.trim(), photo, forced_without_photo: forced || undefined };
         }
       }
       const params = { p_location: locationId, p_date: date, p_entries: entries };
@@ -183,6 +191,11 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
   }
 
   const hasValues = savedDraftKeys.size > 0 || Object.values(draft).some(value => value.quantity.trim() !== '');
+  const canForce = dailyRows.some(rule => {
+    const value = draft[rule.item_key] ?? EMPTY;
+    const quantity = Number(value.quantity.replace(',', '.'));
+    return Number.isFinite(quantity) && needsThresholdPhoto(rule, quantity, value);
+  });
 
   return (
     <View style={{ gap: 12 }}>
@@ -217,7 +230,10 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
                     editable={!busy && !picking} inputMode="decimal" selectTextOnFocus placeholder="—"
                     value={value.quantity} onChangeText={quantity => update(key, { quantity })} maxLength={64}
                     onEndEditing={event => persistEdits(key, { quantity: event.nativeEvent.text })}
-                    invalid={exceeded} style={{ width: width < 430 ? 62 : 84, textAlign: 'right' }}
+                    invalid={exceeded} style={[
+                      { width: width < 430 ? 62 : 84, textAlign: 'right' },
+                      exceeded && { backgroundColor: mode === 'light' ? '#ffe0c9' : '#43271b' },
+                    ]}
                   />
                   <WriteoffButton title="+" accessibilityLabel={`Увеличить количество, ${rule.name}`}
                     disabled={busy || picking || Number(value.quantity.replace(',', '.')) >= 1000000}
@@ -233,8 +249,8 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
               {showEvidence && (
                 <View style={{ gap: 6, paddingTop: 1 }}>
                   {savedDraftKeys.has(key) && <WriteoffText muted>Фото и строка сохранены в черновике.</WriteoffText>}
-                  {isExtra && !hasPhoto && <WriteoffText alert>При добавлении или изменении позиции прикрепите фото.</WriteoffText>}
-                  {!isExtra && exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
+                  {!exceeded && isExtra && !hasPhoto && <WriteoffText alert>При добавлении или изменении позиции прикрепите фото.</WriteoffText>}
+                  {exceeded && !hasPhoto && <WriteoffText alert>Выше порога {rule.threshold}. Прикрепите фото. Если это невозможно, отправьте принудительно.</WriteoffText>}
                   {width < 740 && (
                     <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                       editable={!busy && !picking} value={value.comment}
@@ -269,6 +285,9 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
             : hasValues ? senior ? 'Подтвердить списание' : 'Отправить старшему' : 'Списаний не было'}
           primary disabled={busy || picking} onPress={() => void submit(!hasValues)}
         />
+        {canForce && (
+          <WriteoffButton title="Отправить принудительно" disabled={busy || picking} onPress={() => void submit(false, true)} />
+        )}
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
       {catalogOpen && (
@@ -323,6 +342,7 @@ export function DailyWriteoffReview({ day, rules, locationId, canApprove, onSave
           <View key={key} style={{ padding: 10, gap: 5, borderColor: colors.border, borderBottomWidth: 1 }}>
             <WriteoffText>{rule?.name ?? entry.name} · {entry.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 12 })} {rule?.unit ?? entry.unit}</WriteoffText>
             {!!entry.comment && <WriteoffText muted>{entry.comment}</WriteoffText>}
+            {entry.forced_without_photo && <WriteoffText alert>Отправлено принудительно без фото</WriteoffText>}
             {!!entry.photo && (
               <View style={{ alignSelf: 'flex-start' }}>
                 <WriteoffButton title="Открыть фото" onPress={() => setPhoto(entry.photo ?? '')} />
