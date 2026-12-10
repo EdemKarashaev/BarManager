@@ -107,7 +107,8 @@ begin
     threshold_exceeded := coalesce(quantity > shared_threshold, false);
     unchanged_without_photo := coalesce(quantity = (saved_entry->>'quantity')::numeric
       and reason = coalesce(saved_entry->>'comment', '') and saved_entry->>'photo' is null, false);
-    forced_without_photo := photo_path is null and threshold_exceeded
+    forced_without_photo := staff_role in ('bartender','senior')
+      and photo_path is null and threshold_exceeded
       and coalesce(x.value->'forced_without_photo' = 'true'::jsonb, false);
     if staff_role in ('bartender','senior') and photo_path is null and not forced_without_photo then
       if threshold_exceeded and not (coalesce(saved_day.status <> 'draft', false) and unchanged_without_photo) then
@@ -118,6 +119,11 @@ begin
         and not unchanged_without_photo then
         raise exception 'Прикрепите фото для «%»', entry_name;
       end if;
+    end if;
+    if staff_role='admin' and threshold_exceeded and reason='' and photo_path is null
+      and not coalesce(quantity=(saved_entry->>'quantity')::numeric
+        and coalesce(saved_entry->>'comment','')='' and saved_entry->>'photo' is null,false) then
+      raise exception 'Для «%» добавьте комментарий или фото', entry_name;
     end if;
     clean := clean || jsonb_build_object(x.key, jsonb_build_object(
       'name', entry_name, 'unit', entry_unit, 'quantity', quantity, 'comment', reason, 'photo', photo_path,
@@ -229,4 +235,4 @@ begin
     where location_id = p_location and kind = 'missing' and work_date <= p_date + 1 and not resolved;
   end if;
 end;
-$function$
+$function$;
