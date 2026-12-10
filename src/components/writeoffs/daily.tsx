@@ -44,6 +44,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const dailyRows = [...dailyRules, ...extras];
+  const extraKeys = new Set(extras.map(rule => rule.item_key));
 
   function update(key: string, patch: Partial<Draft>) {
     setDraft(current => ({ ...current, [key]: { ...(current[key] ?? EMPTY), ...patch } }));
@@ -89,9 +90,15 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
           }
           if (quantity === null) return [];
           const saved = existing?.entries[rule.item_key];
+          const comment = value.comment.trim();
+          const hasPhoto = !!(value.photoUri || value.photoPath);
+          const unchangedExtra = saved?.quantity === quantity && saved.comment === comment && !saved.photo;
+          if (extraKeys.has(rule.item_key) && !hasPhoto && !unchangedExtra) {
+            throw new Error(`Прикрепите фото для «${rule.name}».`);
+          }
           const unchanged = saved?.quantity === quantity && !saved.comment && !saved.photo;
           if (rule.threshold !== null && quantity > rule.threshold && !unchanged &&
-            !value.comment.trim() && !value.photoUri && !value.photoPath) {
+            !comment && !hasPhoto) {
             throw new Error(`Добавьте комментарий или фото для «${rule.name}».`);
           }
           return [{ rule, value, quantity }];
@@ -129,7 +136,8 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
         const exceeded = rule.threshold !== null && Number(value.quantity.replace(',', '.')) > rule.threshold;
         const saved = existing?.entries[key];
         const hasPhoto = !!(value.photoUri || value.photoPath);
-        const showEvidence = exceeded || !!(saved?.comment || saved?.photo || value.comment || hasPhoto);
+        const isExtra = extraKeys.has(key);
+        const showEvidence = isExtra || exceeded || !!(saved?.comment || saved?.photo || value.comment || hasPhoto);
         const section = rule.category || 'Дополнительные позиции';
         const newSection = index === 0 || rule.category !== dailyRows[index - 1].category;
         return (
@@ -166,7 +174,8 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
               </View>
               {showEvidence && (
                 <View style={{ gap: 6, paddingTop: 1 }}>
-                  {exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
+                  {isExtra && !hasPhoto && <WriteoffText alert>При добавлении или изменении позиции прикрепите фото.</WriteoffText>}
+                  {!isExtra && exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
                   {width < 740 && (
                     <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                       editable={!busy} value={value.comment}
@@ -183,7 +192,7 @@ export function DailyWriteoffForm({ date, rules, products, existing, locationId,
                   </View>
                 </View>
               )}
-              {extras.some(item => item.item_key === key) && (
+              {isExtra && (
                 <View style={{ alignSelf: 'flex-start' }}>
                   <WriteoffButton title="Убрать позицию" disabled={busy} onPress={() => {
                     setExtras(current => current.filter(item => item.item_key !== key));
