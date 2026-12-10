@@ -59,6 +59,7 @@ export default function CreateTransferScreen() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [comment, setComment] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -173,9 +174,15 @@ export default function CreateTransferScreen() {
     let draftId: string | null = null;
 
     try {
-      const created = await supabase.rpc('create_inventory_transfer', {
-        p_to_location_id: restaurantId,
-      });
+      const senderComment = comment.trim();
+      const created = senderComment
+        ? await supabase.rpc('create_inventory_transfer_with_comment', {
+            p_to_location_id: restaurantId,
+            p_comment: senderComment,
+          })
+        : await supabase.rpc('create_inventory_transfer', {
+            p_to_location_id: restaurantId,
+          });
 
       if (created.error) throw created.error;
       if (!created.data) throw new Error('Не получен ID перемещения');
@@ -424,6 +431,19 @@ export default function CreateTransferScreen() {
                 </View>
               ))
             )}
+
+            <Text style={styles.sectionTitle}>Комментарий к перемещению</Text>
+            <TextInput
+              accessibilityLabel="Комментарий к перемещению"
+              style={[styles.input, { minHeight: 76, textAlignVertical: 'top' }]}
+              multiline
+              maxLength={500}
+              editable={!sending}
+              placeholder="Необязательно"
+              placeholderTextColor={C.muted}
+              value={comment}
+              onChangeText={setComment}
+            />
           </ScrollView>
 
           <Pressable
