@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-type Tab = 'outgoing' | 'incoming' | 'history';
+type Tab = 'outgoing' | 'incoming' | 'history' | 'archive';
 
 type Transfer = {
   id: string;
@@ -54,6 +54,33 @@ const STATUS: Record<string, string> = {
   cancelled: 'Отменено',
 };
 
+// November 2026 in Moscow time, matching the restaurants' calendar.
+const ARCHIVE_START = '2026-11-01T00:00:00+03:00';
+const ARCHIVE_END = '2026-12-01T00:00:00+03:00';
+const TRANSFER_COLUMNS = 'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment';
+
+async function loadArchivedTransfers(): Promise<Transfer[]> {
+  const pageSize = 200;
+  const transfers: Transfer[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('inventory_transfers')
+      .select(TRANSFER_COLUMNS)
+      .gte('created_at', ARCHIVE_START)
+      .lt('created_at', ARCHIVE_END)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(offset, offset + pageSize - 1);
+
+    if (error) throw error;
+
+    const page = (data ?? []) as Transfer[];
+    transfers.push(...page);
+    if (page.length < pageSize) return transfers;
+  }
+}
+
 export default function TransfersScreen() {
   const { mode: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
@@ -61,6 +88,7 @@ export default function TransfersScreen() {
 
   const [tab, setTab] = useState<Tab>('outgoing');
   const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [archivedTransfers, setArchivedTransfers] = useState<Transfer[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -81,15 +109,16 @@ export default function TransfersScreen() {
       const user = userResult.data.user;
       if (!user) throw new Error('Необходимо войти в приложение');
 
-      const [transferResult, locationResult, accessResult] =
+      const [transferResult, archive, locationResult, accessResult] =
         await Promise.all([
           supabase
             .from('inventory_transfers')
-            .select(
-              'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment'
-            )
+            .select(TRANSFER_COLUMNS)
+            .or(`created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
             .order('created_at', { ascending: false })
             .limit(200),
+
+          loadArchivedTransfers(),
 
           supabase
             .from('order_locations')
@@ -114,6 +143,7 @@ export default function TransfersScreen() {
       setIsAdmin(adminResult.data === true);
       setUserId(user.id);
       setTransfers((transferResult.data ?? []) as Transfer[]);
+      setArchivedTransfers(archive);
       setLocations((locationResult.data ?? []) as Location[]);
       setMyLocations(
         (accessResult.data ?? []).map((item) => item.location_id)
@@ -153,37 +183,20 @@ export default function TransfersScreen() {
     return locations.find((item) => item.id === id)?.name ?? 'Ресторан';
   }
 
-  const visibleTransfers = transfers.filter((transfer) => {
-  const isSender =
-    isAdmin ||
-    transfer.created_by === userId ||
-    myLocations.includes(transfer.from_location_id);
+  const tabTransfers = tab === 'archive' ? archivedTransfers : transfers;
+  const visibleTransfers = tabTransfers.filter((transfer) => {
+    const isSender =
+      isAdmin ||
+      transfer.created_by === userId ||
+      myLocations.includes(transfer.from_location_id);
+    const isRecipient = isAdmin || myLocations.includes(transfer.to_location_id);
+    const isClosed = ['completed', 'cancelled'].includes(transfer.status);
 
-  const isRecipient =
-    isAdmin ||
-    myLocations.includes(transfer.to_location_id);
+    if (tab === 'outgoing') return isSender && !isClosed;
+    if (tab === 'incoming') return isRecipient && !isClosed && transfer.status !== 'draft';
 
-  if (tab === 'outgoing') {
-    return (
-      isSender &&
-      !['completed', 'cancelled'].includes(transfer.status)
-    );
-  }
-
-  if (tab === 'incoming') {
-    return (
-      isRecipient &&
-      !['completed', 'cancelled', 'draft'].includes(
-        transfer.status
-      )
-    );
-  }
-
-  return (
-    (isAdmin || isSender || isRecipient) &&
-    ['completed', 'cancelled'].includes(transfer.status)
-  );
-});
+    return (isSender || isRecipient) && (tab === 'archive' || isClosed);
+  });
 
   async function sendDraft(transfer: Transfer) {
     if (sendingId) return;
@@ -267,6 +280,7 @@ export default function TransfersScreen() {
             ['outgoing', 'Исходящие'],
             ['incoming', 'Входящие'],
             ['history', 'История'],
+            ['archive', 'Архив'],
           ] as const
         ).map(([key, label]) => (
           <Pressable
@@ -307,6 +321,7 @@ export default function TransfersScreen() {
           contentContainerStyle={styles.list}
           refreshControl={undefined}
         >
+          {tab === 'archive' && <Text style={styles.archiveMonth}>Ноябрь 2026</Text>}
           {visibleTransfers.length === 0 ? (
             <Text style={styles.empty}>
               В этом разделе пока нет перемещений.
@@ -434,6 +449,12 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
   },
   scroll: {
     flex: 1,
+  },
+  archiveMonth: {
+    color: getThemeC(bmMode).white,
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 12,
   },
   list: {
     paddingBottom: 30,
