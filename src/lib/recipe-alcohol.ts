@@ -47,6 +47,7 @@ export function calculateAlcoholStrength(
   yieldAmount: number,
   yieldUnit: string,
   yieldDensity?: number,
+  alcoholYieldMl?: number,
 ): number | null {
   if (!components.length) return null;
 
@@ -59,6 +60,7 @@ export function calculateAlcoholStrength(
   if (output === null || output <= 0) return null;
 
   let ethanol = 0;
+  let inputAlcoholMl = 0;
 
   for (const component of components) {
     if (
@@ -79,16 +81,21 @@ export function calculateAlcoholStrength(
 
     if (volume === null) return null;
 
+    inputAlcoholMl += volume;
     ethanol += volume * component.abv / 100;
   }
 
+  if (alcoholYieldMl !== undefined) {
+    if (!Number.isFinite(alcoholYieldMl) || alcoholYieldMl <= 0 || alcoholYieldMl > output || inputAlcoholMl <= 0) return null;
+    ethanol *= alcoholYieldMl / inputAlcoholMl;
+  }
   const theoretical = ethanol / output * 100;
 
   if (!Number.isFinite(theoretical) ||
       theoretical > 100) return null;
 
   return Math.round(
-    Math.max(0, theoretical - 1) * 10
+    Math.max(0, theoretical) * 10
   ) / 10;
 }
 
@@ -103,6 +110,8 @@ export function calculateVariantAlcohol(
   variant: import('./recipe-model').Recipe['variants'][number],
 ): number | null {
   const output = variant.batch_yield_ml;
+  const base = variant.alcohol_yield_ml;
+  if (base == null) return null;
 
   if (output == null || !Number.isFinite(output) || output <= 0) {
     return null;
@@ -133,5 +142,7 @@ export function calculateVariantAlcohol(
     components,
     output,
     'мл',
+    undefined,
+    base,
   );
 }
