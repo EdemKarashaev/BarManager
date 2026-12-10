@@ -11,7 +11,7 @@ export type Ingredient = {
   alcohol?: IngredientAlcohol | null;
 };
 export type RecipeItem = { id: number; quantity: number | null; unit: string | null; notes: string | null; sort_order: number; ingredient: Ingredient | null };
-export type Variant = { id: number; name: string; yield_amount: number | null; batch_yield_ml?: number | null; yield_unit: string | null; sort_order: number; items: RecipeItem[] };
+export type Variant = { id: number; name: string; yield_amount: number | null; batch_yield_ml?: number | null; alcohol_yield_ml?: number | null; yield_unit: string | null; sort_order: number; items: RecipeItem[] };
 
 export type Recipe = {
   id: number;
