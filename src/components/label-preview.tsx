@@ -117,7 +117,6 @@ export function LabelPreview({
               left: 0,
               width: innerWidth,
               gap,
-              
             }}
           >
             <Text style={{
@@ -239,7 +238,7 @@ export function LabelPreview({
         {widthMm} × {heightMm} мм
       </Text>
 
-      {fit < (compact ? 0.6 : 0.8) && (
+      {fit < 1 && (
         <Text style={{
           color: '#C77A30',
           fontSize: 12,
