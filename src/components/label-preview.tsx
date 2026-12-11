@@ -40,23 +40,25 @@ export function LabelPreview({
     ? Math.min(1, innerHeight / contentHeight)
     : 1;
 
-  const base = unit * 0.352778 * (compact ? 0.72 : 0.9);
+  const base = unit * 0.352778 * (compact ? 0.62 : 0.9);
 
   const body = {
     color: '#000000',
     fontSize: 7 * base,
+    lineHeight: 8.2 * base,
   };
 
   const small = {
     ...body,
     fontSize: 6.5 * base,
+    lineHeight: 7.6 * base,
   };
 
   const bold = {
     fontWeight: '700' as const,
   };
 
-  const gap = unit * (compact ? 0.3 : 0.65);
+  const gap = unit * (compact ? 0.16 : 0.65);
 
   function line() {
     return (
@@ -117,6 +119,8 @@ export function LabelPreview({
               left: 0,
               width: innerWidth,
               gap,
+              transformOrigin: 'top left',
+              transform: [{ scale: fit }],
             }}
           >
             <Text style={{
