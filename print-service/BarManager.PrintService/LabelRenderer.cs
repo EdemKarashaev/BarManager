@@ -13,11 +13,14 @@ internal static class LabelRenderer
         g.TextRenderingHint =
             TextRenderingHint.SingleBitPerPixelGridFit;
 
-        for (int step = 0; step <= 4; step++)
-        {
-            float scale = 1f - step * 0.05f;
+        if (data.WidthMm != 58 || data.HeightMm is not (35 or 60))
+            throw new ArgumentException("Неподдерживаемый размер этикетки.");
 
-            if (Layout(g, data, scale, false) <= 56.5f)
+        for (int step = 0; step <= 10; step++)
+        {
+            float scale = (data.HeightMm == 35 ? 0.78f : 1f) - step * 0.025f;
+
+            if (Layout(g, data, scale, false) <= data.HeightMm - 3.5f)
             {
                 Layout(g, data, scale, true);
                 return;
@@ -25,17 +28,17 @@ internal static class LabelRenderer
         }
 
         throw new InvalidOperationException(
-            "Текст не помещается на этикетке 58 × 60 мм.");
+            $"Текст не помещается на этикетке 58 × {data.HeightMm} мм.");
     }
 
     private static float Layout(
         Graphics g, LabelData data,
         float scale, bool draw)
     {
-        const float x = 3.8f;
-        const float width = 50.4f;
-
-        float y = 3.8f;
+        bool compact = data.HeightMm == 35;
+        float x = compact ? 2.8f : 3.8f;
+        float width = 58 - 2 * x;
+        float y = x;
 
         using var brand = new Font(
             "Arial", 14 * scale, FontStyle.Bold);
@@ -108,7 +111,7 @@ internal static class LabelRenderer
 
             path.AddArc(2, 2, 3.6f, 3.6f, 180, 90);
             path.AddArc(52.4f, 2, 3.6f, 3.6f, 270, 90);
-            path.AddArc(52.4f, 54.4f, 3.6f, 3.6f, 0, 90);
+            path.AddArc(52.4f, data.HeightMm - 5.6f, 3.6f, 3.6f, 0, 90);
             path.AddArc(2, 54.4f, 3.6f, 3.6f, 90, 90);
 
             path.CloseFigure();
@@ -130,6 +133,26 @@ internal static class LabelRenderer
 
         Line();
 
+        if (compact)
+        {
+            float leftWidth = (width - 1.5f) * 0.55f;
+            float rightX = x + leftWidth + 1.5f;
+            float rightWidth = width - leftWidth - 1.5f;
+            float ly = y, ry = y;
+            void Left(string t, Font f) { ly += Block(t, f, x, ly, leftWidth) + 0.25f; }
+            void Right(string t, Font f) { ry += Block(t, f, rightX, ry, rightWidth) + 0.25f; }
+            Left("Состав: " + Value(data.Composition), body);
+            Left("Выход порции: " + Value(data.YieldText), body);
+            if (!string.IsNullOrWhiteSpace(data.AlcoholStrength))
+                Left("Крепость: " + data.AlcoholStrength, bold);
+            Right("Температура: " + Value(data.Temperature), small);
+            Right("Хранение: " + Value(data.Conditions), small);
+            Right("Срок хранения: " + Value(data.ShelfLife), small);
+            Right("Ресторан: " + Value(data.Restaurant), small);
+            y = Math.Max(ly, ry);
+        }
+        else
+        {
         Text("Состав: " + Value(data.Composition), body);
         Text("Выход порции: " + Value(data.YieldText), body);
 
@@ -138,6 +161,7 @@ internal static class LabelRenderer
         Text("Температура: " + Value(data.Temperature), small);
         Text("Хранение: " + Value(data.Conditions), small);
         Text("Срок хранения: " + Value(data.ShelfLife), small);
+        }
 
         Line();
 
@@ -167,7 +191,7 @@ internal static class LabelRenderer
 
         Line();
 
-        Text("Ресторан: " + Value(data.Restaurant), small);
+        if (!compact) Text("Ресторан: " + Value(data.Restaurant), small);
         Text("Сотрудник: " + Value(data.Employee), small);
 
         y += 0.5f;
