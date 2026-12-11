@@ -2,6 +2,10 @@ import type { Recipe } from './recipe-model';
 export function recipeSection(recipe: Recipe): string {
   return recipe.source_sheet?.trim() || recipe.category?.name?.trim() || 'Без раздела';
 }
+/** Batch yield and ABV are enabled only in the semifinished-products section. */
+export function isBatchCalculationSection(section: string): boolean {
+  return section.normalize('NFKC').trim().toLocaleLowerCase('ru') === 'полуфабрикаты';
+}
 // Input must already be restricted by RLS and visibleRecipes. No hardcoded hidden sheet names.
 export function recipeSections(recipes: Recipe[]): { name: string; count: number }[] {
   const sections = new Map<string, { name: string; count: number; order: number }>();
