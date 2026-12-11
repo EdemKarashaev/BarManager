@@ -10,7 +10,7 @@ internal static class LabelPreviewExporter
         const float dpi = 203;
 
         int width = (int)Math.Round(58 / 25.4 * dpi);
-        int height = (int)Math.Round(60 / 25.4 * dpi);
+        int height = (int)Math.Round(data.HeightMm / 25.4 * dpi);
 
         using var bitmap = new Bitmap(width, height);
 
