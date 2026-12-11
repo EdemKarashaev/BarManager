@@ -1,3 +1,4 @@
+import { isBatchCalculationSection, recipeSection } from '@/lib/recipe-sections';
 import {
   calculateVariantAlcohol,
   formatAlcoholStrength,
@@ -130,7 +131,8 @@ export default function RecipeScreen() {
     };
   }, [id, revision, session?.user.id, staff?.roleId, staff?.isAdmin, authOffline]));
   const variant = recipe?.variants.find(v => v.id === variantId);
-  const alcoholStrength = variant
+  const batchCalculations = !!recipe && isBatchCalculationSection(recipeSection(recipe));
+  const alcoholStrength = batchCalculations && variant
     ? calculateVariantAlcohol(variant)
     : null;
 
@@ -182,7 +184,7 @@ export default function RecipeScreen() {
       {variant && <Text style={ui.body}>Выход: {formatAmount(variant.yield_amount, variant.yield_unit)}</Text>}
         </View>
       )}
-      {variant?.batch_yield_ml != null && (
+      {batchCalculations && variant?.batch_yield_ml != null && (
         <View style={s.panel}>
           <Text style={ui.body}>
             Выход всей партии: {variant.batch_yield_ml} мл
@@ -196,7 +198,7 @@ export default function RecipeScreen() {
         </View>
       )}
 
-      {recipe.recipe_type === 'prep' && variant &&
+      {batchCalculations && variant &&
         canRead('prep_calculator') && canCalculate(variant) ? (
           <RecipeCalculator
             key={`${recipe.id}:${variant.id}:${variant.yield_amount}:${variant.yield_unit}`}
