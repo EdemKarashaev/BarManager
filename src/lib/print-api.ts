@@ -18,6 +18,8 @@ export type PrintContext = {
 };
 
 export type PrintLabelData = {
+  widthMm?: 58;
+  heightMm?: 35 | 60;
   name: string;
   composition: string;
   yieldText: string;
