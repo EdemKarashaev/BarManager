@@ -12,7 +12,7 @@ import { APP_VERSION } from '@/lib/app-version';
 import { usePermissions } from '@/lib/permissions';
 import { useAppTheme } from '@/providers/theme';
 import { useMemo, useCallback } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useUpdate } from '@/providers/update';
 
@@ -433,6 +433,9 @@ export default function HomeScreen() {
   );
 
   const renderContent = () => {
+    if (activeSection === 'transfers' && canRead('transfers')) {
+      return <Redirect href="/transfers" />;
+    }
     if (activeSection && canRead(sectionKeys[activeSection])) {
       return (
         <View style={styles.detail}>
