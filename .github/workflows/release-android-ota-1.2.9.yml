@@ -1,0 +1,37 @@
+name: Release Bar Manager Android 1.2.9
+on:
+  push:
+    branches: [release/android-ota-1.2.9]
+concurrency:
+  group: bar-manager-android-preview-1-2-9
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that Expo CI access is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: test -n "$EXPO_TOKEN"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the release
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          node -e 'const config=require("./app.json").expo; if(config.version!=="1.2.5"||config.runtimeVersion.policy!=="appVersion"||require("./src/config/release.json").version!=="1.2.9")process.exit(1);'
+      - name: Publish Android OTA to preview
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >-
+          npm exec -- eas update
+          --channel preview --platform android --environment preview
+          --message 'Bar Manager 1.2.9 — сводная таблица перемещений и ноябрьский архив'
+          --non-interactive --json
