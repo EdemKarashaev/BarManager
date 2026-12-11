@@ -52,3 +52,7 @@ backups/
 .theme-backup-*/
 
 BarManager-photo-import/
+
+# .NET build artifacts
+/print-service/BarManager.PrintService/bin/
+/print-service/BarManager.PrintService/obj/

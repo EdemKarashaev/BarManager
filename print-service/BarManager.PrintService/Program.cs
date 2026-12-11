@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--supervisor")
+        {
+            PrintSupervisor.Run();
+            return;
+        }
+
         if (args.Length == 1 && args[0] == "--background")
         {
             BackgroundWorker.Run();
@@ -42,6 +48,12 @@ internal static class Program
 
     private static void RunCommand(string[] args)
     {
+        if (args[0] == "--self-test" && args.Length == 2)
+        {
+            UpdateSelfTest.Run(args[1]);
+            return;
+        }
+
         if (args[0] == "--preview" && args.Length == 3)
         {
             var data = LabelFile.Read(args[1]);
@@ -193,8 +205,35 @@ internal static class Program
                         if (Console.ReadLine()?.Trim()
                             .ToLowerInvariant() == "y")
                         {
+                            Console.Write(
+                                "Ширина этикетки, мм [58]: ");
+
+                            string widthInput =
+                                Console.ReadLine()?.Trim() ?? "";
+
+                            Console.Write(
+                                "Высота этикетки, мм [60]: ");
+
+                            string heightInput =
+                                Console.ReadLine()?.Trim() ?? "";
+
+                            int widthMm = string.IsNullOrEmpty(widthInput)
+                                ? 58 : int.Parse(widthInput);
+
+                            int heightMm = string.IsNullOrEmpty(heightInput)
+                                ? 60 : int.Parse(heightInput);
+
+                            if (widthMm < 25 || widthMm > 110 ||
+                                heightMm < 25 || heightMm > 200)
+                            {
+                                throw new ArgumentException(
+                                    "Недопустимый размер этикетки.");
+                            }
+
                             PrinterService.PrintTest(
-                                config.PrinterName);
+                                config.PrinterName,
+                                widthMm,
+                                heightMm);
 
                             Console.WriteLine(
                                 "Задание передано Windows.");

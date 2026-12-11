@@ -28,7 +28,10 @@ internal static class PrinterService
         document.PrintController = new StandardPrintController();
 
         document.DefaultPageSettings.PaperSize =
-            new PaperSize($"58 x {data.HeightMm} mm", 228, (int)Math.Round(data.HeightMm / 25.4 * 100));
+            new PaperSize(
+                $"{data.WidthMm} x {data.HeightMm} mm",
+                (int)Math.Round(data.WidthMm / 0.254),
+                (int)Math.Round(data.HeightMm / 0.254));
 
         document.DefaultPageSettings.Margins =
             new Margins(0, 0, 0, 0);
@@ -37,7 +40,9 @@ internal static class PrinterService
         document.PrinterSettings.Copies = 1;
 
 
-        using (var bitmap = new Bitmap(464, (int)Math.Round(data.HeightMm / 25.4 * 203)))
+        using (var bitmap = new Bitmap(
+            (int)Math.Ceiling(data.WidthMm * 203 / 25.4),
+            (int)Math.Ceiling(data.HeightMm * 203 / 25.4)))
         {
             bitmap.SetResolution(203, 203);
 
@@ -68,95 +73,29 @@ internal static class PrinterService
         document.Print();
     }
 
-    public static void PrintTest(string printerName)
+    public static void PrintTest(
+        string printerName,
+        int widthMm = 58,
+        int heightMm = 60)
     {
-        using var document = new PrintDocument();
+        var now = DateTime.Now;
 
-        document.DocumentName = "Bar Manager - Test";
-        document.PrinterSettings.PrinterName = printerName;
-
-        if (!document.PrinterSettings.IsValid)
-            throw new InvalidOperationException(
-                "Выбранный принтер недоступен."
-            );
-
-        document.PrintController =
-            new StandardPrintController();
-
-        document.DefaultPageSettings.PaperSize =
-            new PaperSize("58 x 60 mm", 228, 236);
-
-        document.DefaultPageSettings.Margins =
-            new Margins(0, 0, 0, 0);
-
-        document.DefaultPageSettings.Landscape = false;
-
-        document.PrintPage += (_, e) =>
+        var data = new LabelData
         {
-            var g = e.Graphics
-                ?? throw new InvalidOperationException(
-                    "Ошибка формирования страницы."
-                );
-
-            g.PageUnit = GraphicsUnit.Millimeter;
-
-            g.TranslateTransform(
-                -e.PageSettings.HardMarginX * 0.254f,
-                -e.PageSettings.HardMarginY * 0.254f
-            );
-
-            using var border = new Pen(Color.Black, 0.25f);
-            using var brand = new Font(
-                "Arial", 15, FontStyle.Bold
-            );
-            using var heading = new Font(
-                "Arial", 9, FontStyle.Bold
-            );
-            using var body = new Font("Arial", 8);
-
-            using var center = new StringFormat
-            {
-                Alignment = StringAlignment.Center
-            };
-
-            g.DrawRectangle(border, 2, 2, 54, 56);
-
-            g.DrawString(
-                "KETCH UP", brand, Brushes.Black,
-                new RectangleF(3, 5, 52, 8), center
-            );
-
-            g.DrawString(
-                "ТЕСТОВАЯ ПЕЧАТЬ",
-                heading, Brushes.Black,
-                new RectangleF(3, 15, 52, 7), center
-            );
-
-            g.DrawLine(border, 4, 23, 54, 23);
-
-            g.DrawString(
-                "Формат: 58 x 60 мм",
-                body, Brushes.Black, 4, 27
-            );
-
-            g.DrawString(
-                "Проверка кириллицы: Ёё",
-                body, Brushes.Black, 4, 33
-            );
-
-            g.DrawString(
-                "Bar Manager Print Service",
-                body, Brushes.Black, 4, 39
-            );
-
-            g.DrawString(
-                DateTime.Now.ToString("dd.MM.yyyy HH:mm"),
-                body, Brushes.Black, 4, 45
-            );
-
-            e.HasMorePages = false;
+            WidthMm = widthMm,
+            HeightMm = heightMm,
+            Name = "НЕГРОНИ — ТЕСТ",
+            Composition = "Джин, вермут, биттер",
+            YieldText = "100 мл",
+            Temperature = "ТЕСТ",
+            Conditions = "ТЕСТ",
+            ShelfLife = "ТЕСТ",
+            ManufacturedAt = now.ToString("dd.MM.yyyy HH:mm"),
+            ExpiresAt = "ТЕСТ",
+            Restaurant = "Тестовая печать",
+            Employee = "Тест"
         };
 
-        document.Print();
+        PrintLabel(printerName, data, 1);
     }
 }

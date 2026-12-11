@@ -7,6 +7,8 @@ internal static class PrintWorker
 {
     public static void Run(DeviceConfig config, bool background = false)
     {
+        using var updateLock = UpdateLock.Acquire();
+
         var credentials = DeviceCredentials.Load()
             ?? throw new InvalidOperationException(
                 "Сначала подключите ресторан.");
@@ -72,6 +74,7 @@ internal static class PrintWorker
 
         var heartbeat = Stopwatch.StartNew();
 
+        bool healthReported = false;
         bool connected = false;
         int retrySeconds = 3;
 
@@ -124,6 +127,25 @@ internal static class PrintWorker
 
                 if (stopEvent.WaitOne(0))
                     break;
+
+                if (background && !healthReported)
+                {
+                    UpdateHealth.ReportReady();
+                    healthReported = true;
+
+                    Log("Готовность фоновой печати подтверждена.");
+                }
+
+                if (File.Exists(Path.Combine(
+                    DeviceConfig.ConfigDirectory,
+                    "update-testing.flag")))
+                {
+                    await Task.Delay(
+                        TimeSpan.FromSeconds(1),
+                        cancellationToken);
+
+                    continue;
+                }
 
                 var job = await queue.ClaimAsync(
                     cancellationToken);
@@ -239,6 +261,14 @@ internal static class PrintWorker
                 {
                     Status = "submitted",
                     Error = null
+                };
+            }
+            catch (LabelLayoutException ex)
+            {
+                journal = journal with
+                {
+                    Status = "failed",
+                    Error = ex.Message
                 };
             }
             catch

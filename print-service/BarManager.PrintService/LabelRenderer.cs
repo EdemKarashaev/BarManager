@@ -14,7 +14,7 @@ internal static class LabelRenderer
             TextRenderingHint.SingleBitPerPixelGridFit;
 
         if (data.WidthMm != 58 || data.HeightMm is not (35 or 60))
-            throw new ArgumentException("Неподдерживаемый размер этикетки.");
+            throw new LabelLayoutException("Неподдерживаемый размер этикетки.");
 
         for (int step = 0; step <= 10; step++)
         {
@@ -27,8 +27,9 @@ internal static class LabelRenderer
             }
         }
 
-        throw new InvalidOperationException(
-            $"Текст не помещается на этикетке 58 × {data.HeightMm} мм.");
+        throw new LabelLayoutException(
+            $"Текст не помещается на этикетке " +
+            $"{data.WidthMm} × {data.HeightMm} мм.");
     }
 
     private static float Layout(
@@ -39,6 +40,7 @@ internal static class LabelRenderer
         float x = compact ? 2.8f : 3.8f;
         float width = 58 - 2 * x;
         float y = x;
+        float spacing = compact ? 0.45f : 1f;
 
         using var brand = new Font(
             "Arial", 14 * scale, FontStyle.Bold);
@@ -92,17 +94,17 @@ internal static class LabelRenderer
         {
             y += Block(
                 text, font, x, y, width, centered);
-            y += gap * scale;
+            y += gap * scale * spacing;
         }
 
         void Line()
         {
-            y += 0.65f * scale;
+            y += 0.65f * scale * spacing;
 
             if (draw)
                 g.DrawLine(pen, x, y, x + width, y);
 
-            y += 0.9f * scale;
+            y += 0.9f * scale * spacing;
         }
 
         if (draw)
@@ -110,9 +112,9 @@ internal static class LabelRenderer
             using var path = new GraphicsPath();
 
             path.AddArc(2, 2, 3.6f, 3.6f, 180, 90);
-            path.AddArc(52.4f, 2, 3.6f, 3.6f, 270, 90);
-            path.AddArc(52.4f, data.HeightMm - 5.6f, 3.6f, 3.6f, 0, 90);
-            path.AddArc(2, 54.4f, 3.6f, 3.6f, 90, 90);
+            path.AddArc(data.WidthMm - 5.6f, 2, 3.6f, 3.6f, 270, 90);
+            path.AddArc(data.WidthMm - 5.6f, data.HeightMm - 5.6f, 3.6f, 3.6f, 0, 90);
+            path.AddArc(2, data.HeightMm - 5.6f, 3.6f, 3.6f, 90, 90);
 
             path.CloseFigure();
 
@@ -196,8 +198,17 @@ internal static class LabelRenderer
 
         y += 0.5f;
 
-        Text("Подпись: ______________________", body);
+        Text("Подпись: " +
+            new string('_', Math.Min(22,
+                Math.Max(5, (int)(width / 2)))),
+            body);
 
         return y;
     }
+}
+
+internal sealed class LabelLayoutException : Exception
+{
+    public LabelLayoutException(string message)
+        : base(message) { }
 }
