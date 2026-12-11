@@ -40,7 +40,7 @@ export function LabelPreview({
     ? Math.min(1, innerHeight / contentHeight)
     : 1;
 
-  const base = unit * 0.352778;
+  const base = unit * 0.352778 * (compact ? 0.72 : 0.9);
 
   const body = {
     color: '#000000',
@@ -103,6 +103,7 @@ export function LabelPreview({
           top: padding,
           width: innerWidth,
           height: innerHeight,
+          overflow: 'hidden',
         }}>
           <View
             onLayout={e => {
@@ -116,14 +117,13 @@ export function LabelPreview({
               left: 0,
               width: innerWidth,
               gap,
-              transformOrigin: 'top left',
-              transform: [{ scale: fit }],
+              
             }}
           >
             <Text style={{
               ...bold,
               color: '#000000',
-              fontSize: 14 * base,
+              fontSize: (compact ? 12 : 14) * base,
               textAlign: 'center',
             }}>
               KETCH UP
@@ -142,7 +142,7 @@ export function LabelPreview({
             <Text style={{
               ...bold,
               color: '#000000',
-              fontSize: 11 * base,
+              fontSize: (compact ? 10 : 11) * base,
               textAlign: 'center',
             }}>
               {data.name.toUpperCase()}
@@ -150,6 +150,8 @@ export function LabelPreview({
 
             {line()}
 
+            <View style={{ flexDirection: compact ? 'row' : 'column', gap: unit }}>
+            <View style={{ flex: compact ? 1.2 : undefined, gap }}>
             <Text style={body}>
               <Text style={bold}>Состав: </Text>
               {data.composition || '—'}
@@ -166,6 +168,8 @@ export function LabelPreview({
               </Text>
             )}
 
+            </View>
+            <View style={{ flex: compact ? 1 : undefined, gap }}>
             <Text style={small}>
               Температура: {data.temperature || '—'}
             </Text>
@@ -177,6 +181,9 @@ export function LabelPreview({
             <Text style={small}>
               Срок хранения: {data.shelfLife || '—'}
             </Text>
+            {compact && <Text style={small}>Ресторан: {data.restaurant || '—'}</Text>}
+            </View>
+            </View>
 
             {line()}
 
@@ -205,9 +212,9 @@ export function LabelPreview({
 
             {line()}
 
-            <Text style={small}>
+            {!compact && <Text style={small}>
               Ресторан: {data.restaurant || '—'}
-            </Text>
+            </Text>}
 
             <Text style={small}>
               Сотрудник: {data.employee || '—'}
