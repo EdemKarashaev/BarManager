@@ -53,6 +53,8 @@ export default function CreateTransferScreen() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
+  const [fromRestaurantId, setFromRestaurantId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [step, setStep] = useState<'restaurant' | 'products'>('restaurant');
 
   const [search, setSearch] = useState('');
@@ -70,8 +72,8 @@ export default function CreateTransferScreen() {
 
     async function load() {
       try {
-        const [locationsResult, productsResult] = await Promise.all([
-          supabase.rpc('get_inventory_destinations'),
+        const [adminResult, productsResult] = await Promise.all([
+          supabase.rpc('bm_is_admin'),
           supabase
             .from('inventory_nomenclature')
             .select('id,code,name,unit,category')
@@ -82,19 +84,25 @@ export default function CreateTransferScreen() {
 
         if (!active) return;
 
-        if (locationsResult.error) {
-          throw locationsResult.error;
-        }
+        if (adminResult.error) throw adminResult.error;
+        const admin = adminResult.data === true;
+        const locationsResult = admin
+          ? await supabase.from('order_locations').select('id,name').eq('is_active', true).order('name')
+          : await supabase.rpc('get_inventory_destinations');
+
+        if (locationsResult.error) throw locationsResult.error;
 
         if (productsResult.error) {
           throw productsResult.error;
         }
 
+        setIsAdmin(admin);
         setRestaurants(locationsResult.data ?? []);
         setProducts(productsResult.data ?? []);
       } catch (e) {
         if (active) {
-          setError(e instanceof Error ? e.message : String(e));
+          const cause = e as { message?: string; details?: string; hint?: string };
+          setError(cause?.message || cause?.details || cause?.hint || 'Не удалось загрузить данные');
         }
       } finally {
         if (active) setLoading(false);
@@ -127,6 +135,10 @@ export default function CreateTransferScreen() {
   const restaurant = restaurants.find(
     (item) => item.id === restaurantId
   );
+  const fromRestaurant = restaurants.find(
+    (item) => item.id === fromRestaurantId
+  );
+  const canContinue = Boolean(restaurantId && (!isAdmin || (fromRestaurantId && fromRestaurantId !== restaurantId)));
 
   function addProduct() {
     if (!selectedProduct) return;
@@ -168,21 +180,27 @@ export default function CreateTransferScreen() {
   }
 
   async function sendTransfer() {
-    if (!restaurantId || cart.length === 0 || sending) return;
+    if (!canContinue || cart.length === 0 || sending) return;
 
     setSending(true);
     let draftId: string | null = null;
 
     try {
       const senderComment = comment.trim();
-      const created = senderComment
-        ? await supabase.rpc('create_inventory_transfer_with_comment', {
+      const created = isAdmin
+        ? await supabase.rpc('create_admin_inventory_transfer', {
+            p_from_location_id: fromRestaurantId,
             p_to_location_id: restaurantId,
-            p_comment: senderComment,
+            p_comment: senderComment || null,
           })
-        : await supabase.rpc('create_inventory_transfer', {
-            p_to_location_id: restaurantId,
-          });
+        : senderComment
+          ? await supabase.rpc('create_inventory_transfer_with_comment', {
+              p_to_location_id: restaurantId,
+              p_comment: senderComment,
+            })
+          : await supabase.rpc('create_inventory_transfer', {
+              p_to_location_id: restaurantId,
+            });
 
       if (created.error) throw created.error;
       if (!created.data) throw new Error('Не получен ID перемещения');
@@ -211,7 +229,8 @@ export default function CreateTransferScreen() {
         [{ text: 'Готово', onPress: () => router.replace('/transfers') }]
       );
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const cause = e as { message?: string; details?: string; hint?: string };
+      const message = cause?.message || cause?.details || cause?.hint || 'Не удалось отправить перемещение';
 
       Alert.alert(
         'Не удалось завершить отправку',
@@ -225,11 +244,11 @@ export default function CreateTransferScreen() {
   }
 
   function confirmSend() {
-    if (!restaurantId || cart.length === 0 || sending) return;
+    if (!canContinue || cart.length === 0 || sending) return;
 
     Alert.alert(
       'Подтвердить отправку?',
-      `Ресторан: ${restaurant?.name}\nПозиций: ${cart.length}`,
+      `Откуда: ${isAdmin ? fromRestaurant?.name : 'Мой ресторан'}\nКуда: ${restaurant?.name}\nПозиций: ${cart.length}`,
       [
         { text: 'Отмена', style: 'cancel' },
         { text: 'Отправить', onPress: () => void sendTransfer() },
@@ -276,11 +295,30 @@ export default function CreateTransferScreen() {
       {step === 'restaurant' ? (
         <>
           <Text style={styles.subtitle}>
-            Выберите ресторан-получатель
+            {isAdmin ? 'Выберите ресторан-отправитель и получатель' : 'Выберите ресторан-получатель'}
           </Text>
 
           <ScrollView style={styles.scroll}>
-            {restaurants.map((item) => (
+            {isAdmin && (
+              <>
+                <Text style={styles.sectionTitle}>Откуда отправляем</Text>
+                {restaurants.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      setFromRestaurantId(item.id);
+                      if (restaurantId === item.id) setRestaurantId(null);
+                    }}
+                    style={[styles.card, fromRestaurantId === item.id && styles.selectedCard]}
+                  >
+                    <Text style={styles.cardTitle}>{item.name}</Text>
+                    <Text style={styles.check}>{fromRestaurantId === item.id ? '✓' : '○'}</Text>
+                  </Pressable>
+                ))}
+              </>
+            )}
+            <Text style={styles.sectionTitle}>Куда отправляем</Text>
+            {restaurants.filter((item) => !isAdmin || item.id !== fromRestaurantId).map((item) => (
               <Pressable
                 key={item.id}
                 onPress={() => setRestaurantId(item.id)}
@@ -298,10 +336,10 @@ export default function CreateTransferScreen() {
           </ScrollView>
 
           <Pressable
-            disabled={!restaurantId}
+            disabled={!canContinue}
             style={[
               styles.button,
-              !restaurantId && styles.disabled,
+              !canContinue && styles.disabled,
             ]}
             onPress={() => setStep('products')}
           >
@@ -311,7 +349,7 @@ export default function CreateTransferScreen() {
       ) : (
         <>
           <Text style={styles.subtitle}>
-            Получатель: {restaurant?.name}
+            {isAdmin ? `Отправитель: ${fromRestaurant?.name} → ` : ''}Получатель: {restaurant?.name}
           </Text>
 
           <Text style={styles.count}>
