@@ -2,7 +2,8 @@ import {
   calculateVariantAlcohol,
   formatAlcoholStrength,
 } from '@/lib/recipe-alcohol';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLabelPrint } from '@/hooks/use-label-print';
 import { PrintDeviceStatus } from '@/components/print-device-status';
 import { fetchPrintContext, printStatusText, type PrintContext } from '@/lib/print-api';
@@ -116,6 +117,18 @@ export default function LabelsScreen() {
 
   const [locationId, setLocationId] = useState('');
   const [copies, setCopies] = useState(1);
+  const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem('barmanager:label-height').then(value => {
+      if (active && (value === '35' || value === '60')) setLabelHeight(Number(value) as 35 | 60);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  function chooseLabelHeight(value: 35 | 60) {
+    setLabelHeight(value);
+    void AsyncStorage.setItem('barmanager:label-height', String(value)).catch(() => {});
+  }
   const [madeFields, setMadeFields] = useState(
     () => manufacturedDateFields(new Date())
   );
@@ -322,7 +335,8 @@ export default function LabelsScreen() {
     ? formatAlcoholStrength(calculatedAlcohol)
     : undefined;
 
-  const alcoholValidation = alcoholic
+  const isPrep = !!recipe && (recipe.recipe_type === 'prep' || /^пф(?:\s|[.\-]|$)/i.test(recipe.name?.trim() || '') || /полуфабрикат|заготовк/i.test(recipeSection(recipe)));
+  const alcoholValidation = alcoholic && isPrep
     ? draft?.excludedItemIds.length
       ? 'Восстановите состав алкогольной заготовки.'
       : calculatedAlcohol === null
@@ -537,8 +551,15 @@ export default function LabelsScreen() {
         </Text>
 
         <Text style={{ color: colors.muted }}>
-          Создание этикеток · {printer?.width_mm ?? location?.width_mm ?? 58} × {printer?.height_mm ?? location?.height_mm ?? 60} мм
+          Создание этикеток · 58 × {labelHeight} мм
         </Text>
+
+        <View style={panel}>
+          <Text style={heading}>Размер этикетки</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {([60, 35] as const).map(h => chip(`58 × ${h} мм`, labelHeight === h, () => chooseLabelHeight(h)))}
+          </View>
+        </View>
 
         {loading && <ActivityIndicator />}
 
@@ -1006,8 +1027,8 @@ export default function LabelsScreen() {
             </Text>
 
             <LabelPreview
-              widthMm={printer?.width_mm ?? location?.width_mm ?? 58}
-              heightMm={printer?.height_mm ?? location?.height_mm ?? 60}
+              widthMm={58}
+              heightMm={labelHeight}
               data={{
               name,
               composition,
@@ -1060,6 +1081,8 @@ export default function LabelsScreen() {
                 if (validation || !printerReady) return;
 
                 void print.submit(locationId, {
+                  widthMm: 58,
+                  heightMm: labelHeight,
                   name,
                   composition,
                   yieldText,

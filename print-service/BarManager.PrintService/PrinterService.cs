@@ -11,6 +11,8 @@ internal static class PrinterService
         LabelData data,
         int copies)
     {
+        if (data.WidthMm != 58 || data.HeightMm is not (35 or 60))
+            throw new ArgumentException("Неподдерживаемый размер этикетки.");
         if (copies < 1 || copies > 100)
             throw new ArgumentOutOfRangeException(nameof(copies));
 
@@ -26,7 +28,7 @@ internal static class PrinterService
         document.PrintController = new StandardPrintController();
 
         document.DefaultPageSettings.PaperSize =
-            new PaperSize("58 x 60 mm", 228, 236);
+            new PaperSize($"58 x {data.HeightMm} mm", 228, (int)Math.Round(data.HeightMm / 25.4 * 100));
 
         document.DefaultPageSettings.Margins =
             new Margins(0, 0, 0, 0);
@@ -35,7 +37,7 @@ internal static class PrinterService
         document.PrinterSettings.Copies = 1;
 
 
-        using (var bitmap = new Bitmap(464, 480))
+        using (var bitmap = new Bitmap(464, (int)Math.Round(data.HeightMm / 25.4 * 203)))
         {
             bitmap.SetResolution(203, 203);
 

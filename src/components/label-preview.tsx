@@ -40,23 +40,25 @@ export function LabelPreview({
     ? Math.min(1, innerHeight / contentHeight)
     : 1;
 
-  const base = unit * 0.352778;
+  const base = unit * 0.352778 * (compact ? 0.62 : 0.9);
 
   const body = {
     color: '#000000',
     fontSize: 7 * base,
+    lineHeight: 8.2 * base,
   };
 
   const small = {
     ...body,
     fontSize: 6.5 * base,
+    lineHeight: 7.6 * base,
   };
 
   const bold = {
     fontWeight: '700' as const,
   };
 
-  const gap = unit * (compact ? 0.3 : 0.65);
+  const gap = unit * (compact ? 0.16 : 0.65);
 
   function line() {
     return (
@@ -103,6 +105,7 @@ export function LabelPreview({
           top: padding,
           width: innerWidth,
           height: innerHeight,
+          overflow: 'hidden',
         }}>
           <View
             onLayout={e => {
@@ -123,7 +126,7 @@ export function LabelPreview({
             <Text style={{
               ...bold,
               color: '#000000',
-              fontSize: 14 * base,
+              fontSize: (compact ? 12 : 14) * base,
               textAlign: 'center',
             }}>
               KETCH UP
@@ -142,7 +145,7 @@ export function LabelPreview({
             <Text style={{
               ...bold,
               color: '#000000',
-              fontSize: 11 * base,
+              fontSize: (compact ? 10 : 11) * base,
               textAlign: 'center',
             }}>
               {data.name.toUpperCase()}
@@ -150,6 +153,8 @@ export function LabelPreview({
 
             {line()}
 
+            <View style={{ flexDirection: compact ? 'row' : 'column', gap: unit }}>
+            <View style={{ flex: compact ? 1.2 : undefined, gap }}>
             <Text style={body}>
               <Text style={bold}>Состав: </Text>
               {data.composition || '—'}
@@ -166,6 +171,8 @@ export function LabelPreview({
               </Text>
             )}
 
+            </View>
+            <View style={{ flex: compact ? 1 : undefined, gap }}>
             <Text style={small}>
               Температура: {data.temperature || '—'}
             </Text>
@@ -177,6 +184,9 @@ export function LabelPreview({
             <Text style={small}>
               Срок хранения: {data.shelfLife || '—'}
             </Text>
+            {compact && <Text style={small}>Ресторан: {data.restaurant || '—'}</Text>}
+            </View>
+            </View>
 
             {line()}
 
@@ -205,9 +215,9 @@ export function LabelPreview({
 
             {line()}
 
-            <Text style={small}>
+            {!compact && <Text style={small}>
               Ресторан: {data.restaurant || '—'}
-            </Text>
+            </Text>}
 
             <Text style={small}>
               Сотрудник: {data.employee || '—'}
@@ -232,7 +242,7 @@ export function LabelPreview({
         {widthMm} × {heightMm} мм
       </Text>
 
-      {fit < (compact ? 0.6 : 0.8) && (
+      {fit < 1 && (
         <Text style={{
           color: '#C77A30',
           fontSize: 12,
