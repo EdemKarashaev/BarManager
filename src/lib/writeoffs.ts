@@ -27,6 +27,7 @@ export type WriteoffEntry = {
   quantity: number;
   comment: string;
   photo: string | null;
+  forced_without_photo?: boolean;
 };
 export type WriteoffExtraDraft = {
   work_date: string;
