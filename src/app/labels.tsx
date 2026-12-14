@@ -35,6 +35,7 @@ import {
 
 import {
   recipeSection,
+  isBatchCalculationSection,
   recipeSections,
 } from '@/lib/recipe-sections';
 
@@ -323,7 +324,7 @@ export default function LabelsScreen() {
     v => v.id === draft?.variantId
   );
 
-  const alcoholic = !!variant?.items.some(
+  const alcoholic = !!recipe && isBatchCalculationSection(recipeSection(recipe)) && !!variant?.items.some(
     item => (item.ingredient?.alcohol?.abv ?? 0) > 0
   );
 

@@ -1,3 +1,4 @@
+import { isBatchCalculationSection } from '@/lib/recipe-sections';
 import { RecipeSectionPicker } from '@/components/recipe-section-picker';
 import { useRef, useState } from 'react';
 import {
@@ -59,6 +60,7 @@ export function RecipeCreate({
   const [name, setName] = useState('');
   const [section, setSection] = useState('');
   const [type, setType] = useState('drink');
+  const batchCalculations = isBatchCalculationSection(section);
   const [status, setStatus] =
     useState<RecipeStatus>('coming_soon');
   const [archived, setArchived] = useState(true);
@@ -293,8 +295,8 @@ export function RecipeCreate({
         !v.items.length ||
         v.items.length > 200 ||
         (v.amount.trim() && !validNumber(v.amount)) ||
-        (v.alcoholYield.trim() && (!validNumber(v.alcoholYield) || !v.batchYield.trim() || Number(v.alcoholYield.replace(',', '.')) <= 0 || Number(v.alcoholYield.replace(',', '.')) > Number(v.batchYield.replace(',', '.')))) ||
-        (v.batchYield.trim() && (
+        (batchCalculations && v.alcoholYield.trim() && (!validNumber(v.alcoholYield) || !v.batchYield.trim() || Number(v.alcoholYield.replace(',', '.')) <= 0 || Number(v.alcoholYield.replace(',', '.')) > Number(v.batchYield.replace(',', '.')))) ||
+        (batchCalculations && v.batchYield.trim() && (
           !validNumber(v.batchYield) ||
           Number(v.batchYield.replace(',', '.')) <= 0 ||
           Number(v.batchYield.replace(',', '.')) >= 1000000000
@@ -339,8 +341,10 @@ export function RecipeCreate({
       id: v.id ?? null,
       name: v.name.trim(),
       yield_amount: numeric(v.amount),
-      batch_yield_ml: numeric(v.batchYield),
-      alcohol_yield_ml: numeric(v.alcoholYield),
+      ...(batchCalculations ? {
+        batch_yield_ml: numeric(v.batchYield),
+        alcohol_yield_ml: numeric(v.alcoholYield),
+      } : {}),
       yield_unit: v.unit.trim(),
       items: v.items.map(i => {
         const matches = ingredients.filter(x =>
@@ -770,7 +774,7 @@ export function RecipeCreate({
 
             </>
 
-            {(type === 'prep' || !!batchYield || !!alcoholYield) && <>
+            {batchCalculations && <>
               <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>Выход алкогольной основы, мл</Text>
               <TextInput editable={!busy} value={alcoholYield} onChangeText={setAlcoholYield} keyboardType="decimal-pad" placeholder="После фильтрации, до разбавления" placeholderTextColor={colors.muted} style={inputStyle} />
               <Text style={{
