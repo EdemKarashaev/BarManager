@@ -3,7 +3,6 @@ import {
   formatAlcoholStrength,
 } from '@/lib/recipe-alcohol';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLabelPrint } from '@/hooks/use-label-print';
 import { PrintDeviceStatus } from '@/components/print-device-status';
 import { fetchPrintContext, printStatusText, type PrintContext } from '@/lib/print-api';
@@ -118,16 +117,14 @@ export default function LabelsScreen() {
   const [locationId, setLocationId] = useState('');
   const [copies, setCopies] = useState(1);
   const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
-  useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem('barmanager:label-height').then(value => {
-      if (active && (value === '35' || value === '60')) setLabelHeight(Number(value) as 35 | 60);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const [selectedSenior, setSelectedSenior] = useState('');
   function chooseLabelHeight(value: 35 | 60) {
     setLabelHeight(value);
-    void AsyncStorage.setItem('barmanager:label-height', String(value)).catch(() => {});
+  }
+  function chooseRestaurant(id: string, height: number) {
+    setLocationId(id);
+    setLabelHeight(height === 35 ? 35 : 60);
+    setSelectedSenior('');
   }
   const [madeFields, setMadeFields] = useState(
     () => manufacturedDateFields(new Date())
@@ -266,10 +263,12 @@ export default function LabelsScreen() {
 
       setLocationId(
         assignedLocation?.id ||
-        (staff?.isAdmin && ctx.locations.length === 1
+        (ctx.canChooseRestaurant && ctx.locations.length === 1
           ? ctx.locations[0].id
           : '')
       );
+      setLabelHeight(assignedLocation?.height_mm === 35 ? 35 : 60);
+      setSelectedSenior('');
     }).catch(e => {
       if (alive) {
         setError(
@@ -379,18 +378,24 @@ export default function LabelsScreen() {
     expiry.getTime() > approvedExpiry.getTime()
   );
 
-  const location = context?.locations.find(
+  const location = (printContext ?? context)?.locations.find(
     l => l.id === locationId
   );
 
   const metadata = session?.user.user_metadata;
 
-  const employee =
+  const ownEmployee =
     String(metadata?.full_name || '').trim() ||
     [
       metadata?.first_name,
       metadata?.last_name,
     ].filter(Boolean).join(' ').trim();
+
+  const crossRestaurant = !!location && location.id !== (printContext ?? context)?.locationId;
+  const seniorNames = location?.senior_names ?? [];
+  const employee = crossRestaurant
+    ? seniorNames.length === 1 ? seniorNames[0] : seniorNames.includes(selectedSenior) ? selectedSenior : ''
+    : ownEmployee;
 
   const composition = variant && draft
     ? labelComposition(variant, draft)
@@ -443,11 +448,11 @@ export default function LabelsScreen() {
         ? 'Не указаны условия хранения.'
         : null) ||
       (!location
-        ? staff?.isAdmin
+        ? context?.canChooseRestaurant
           ? 'Выберите ресторан.'
           : 'За сотрудником не закреплён ресторан.'
         : null) ||
-      (!employee ? 'Заполните имя в профиле.' : null);
+      (!employee ? (crossRestaurant ? 'Выберите старшего бармена ресторана.' : 'Заполните имя в профиле.') : null);
 
   const panel = {
     backgroundColor: colors.surface,
@@ -554,6 +559,19 @@ export default function LabelsScreen() {
           Создание этикеток · 58 × {labelHeight} мм
         </Text>
 
+        {!loading && !error && (
+          <View style={panel}>
+            <Text style={heading}>Ресторан печати</Text>
+            <Text style={{ color: colors.text }}>{location?.name || 'Не выбран'}</Text>
+            {context?.canChooseRestaurant && context.locations.map(l => chip(
+              l.name, l.id === locationId,
+              () => { if (!print.pending && !print.busy) chooseRestaurant(l.id, l.height_mm); }, l.id
+            ))}
+            {crossRestaurant && seniorNames.length > 1 && seniorNames.map(n => chip(n, n === selectedSenior, () => setSelectedSenior(n)))}
+            {crossRestaurant && !seniorNames.length && <Text style={{ color: colors.error }}>Старший бармен не назначен или не указано ФИО.</Text>}
+            <Text style={{ color: colors.text }}>Сотрудник: {employee || 'Не указан'}</Text>
+          </View>
+        )}
         <View style={panel}>
           <Text style={heading}>Размер этикетки</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -975,15 +993,7 @@ export default function LabelsScreen() {
                 Ресторан: {location?.name || 'Не выбран'}
               </Text>
 
-              {!!staff?.isAdmin &&
-                (context?.locations.length ?? 0) > 1 &&
-                context?.locations.map(l => chip(
-                  l.name,
-                  l.id === locationId,
-                  () => setLocationId(l.id),
-                  l.id
-                ))
-              }
+
 
               <Text style={{ color: colors.text }}>
                 Дата изготовления
