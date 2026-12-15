@@ -7,12 +7,14 @@ export type PrintLocation = {
   device_id: string | null;
   last_seen_at: string | null;
   online: boolean;
+  senior_names?: string[];
   width_mm: number;
   height_mm: number;
 };
 
 export type PrintContext = {
   isAdmin: boolean;
+  canChooseRestaurant?: boolean;
   locationId: string | null;
   locations: PrintLocation[];
 };
