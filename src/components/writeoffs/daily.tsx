@@ -149,12 +149,11 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
           const comment = value.comment.trim();
           const hasPhoto = !!(value.photoUri || value.photoPath);
           const unchangedExtra = saved?.quantity === quantity && saved.comment === comment && !saved.photo;
-          if (extraKeys.has(rule.item_key) && !hasPhoto && !unchangedExtra) {
+          const exceeded = rule.threshold !== null && quantity > rule.threshold;
+          if (!exceeded && extraKeys.has(rule.item_key) && !hasPhoto && !unchangedExtra) {
             throw new Error(`Прикрепите фото для «${rule.name}».`);
           }
-          const unchanged = saved?.quantity === quantity && !saved.comment && !saved.photo;
-          if (rule.threshold !== null && quantity > rule.threshold && !unchanged &&
-            !comment && !hasPhoto) {
+          if (exceeded && !comment && !hasPhoto) {
             throw new Error(`Добавьте комментарий или фото для «${rule.name}».`);
           }
           return [{ rule, value, quantity }];
@@ -233,8 +232,8 @@ export function DailyWriteoffForm({ date, rules, products, existing, extraDrafts
               {showEvidence && (
                 <View style={{ gap: 6, paddingTop: 1 }}>
                   {savedDraftKeys.has(key) && <WriteoffText muted>Фото и строка сохранены в черновике.</WriteoffText>}
-                  {isExtra && !hasPhoto && <WriteoffText alert>При добавлении или изменении позиции прикрепите фото.</WriteoffText>}
-                  {!isExtra && exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
+                  {isExtra && !exceeded && !hasPhoto && <WriteoffText alert>При добавлении или изменении позиции прикрепите фото.</WriteoffText>}
+                  {exceeded && <WriteoffText alert>Выше порога {rule.threshold}. Добавьте комментарий или фото.</WriteoffText>}
                   {width < 740 && (
                     <WriteoffInput accessibilityLabel={`Комментарий, ${rule.name}`} placeholder="Комментарий"
                       editable={!busy && !picking} value={value.comment}
