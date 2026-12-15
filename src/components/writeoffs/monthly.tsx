@@ -213,12 +213,17 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
     setError('');
     try {
       if (editor.kind === 'rule' && !name.trim()) throw new Error('Введите название позиции.');
+      const amount = editor.kind === 'cell' ? parseWriteoffQuantity(quantity) : null;
+      if (amount !== null && editor.row.threshold !== null && amount > editor.row.threshold &&
+          !comment.trim() && !existing?.photo) {
+        throw new Error('Выше порога. Добавьте комментарий или прикрепите фото в дневной форме.');
+      }
       const result = editor.kind === 'rule' ? await supabase.rpc('bm_writeoff_admin_rule', {
         p_location: locationId, p_key: editor.row.item_key, p_name: name, p_unit: unit,
         p_default: null, p_threshold: null,
       }) : await supabase.rpc('bm_writeoff_admin_cell', {
         p_location: locationId, p_date: editor.date, p_revision: editor.day?.revision ?? 0,
-        p_key: editor.row.item_key, p_quantity: parseWriteoffQuantity(quantity), p_comment: comment,
+        p_key: editor.row.item_key, p_quantity: amount, p_comment: comment,
       });
       if (result.error) throw result.error;
       onSaved();
