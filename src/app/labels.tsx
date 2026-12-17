@@ -115,6 +115,10 @@ export default function LabelsScreen() {
     useState<ShelfLifeUnit>('hours');
 
   const [locationId, setLocationId] = useState('');
+  const [targetId, setTargetId] = useState('');
+  const [blankDates, setBlankDates] = useState(false);
+  const admin = !!staff?.isAdmin;
+  const withoutDates = admin && blankDates;
   const [copies, setCopies] = useState(1);
   const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
   const [selectedSenior, setSelectedSenior] = useState('');
@@ -123,6 +127,7 @@ export default function LabelsScreen() {
   }
   function chooseRestaurant(id: string, height: number) {
     setLocationId(id);
+    if (!targetId) setTargetId(id);
     setLabelHeight(height === 35 ? 35 : 60);
     setSelectedSenior('');
   }
@@ -131,8 +136,8 @@ export default function LabelsScreen() {
   );
 
   const madeAt = parseManufacturedDate(
-    madeFields.date,
-    madeFields.time
+    withoutDates ? manufacturedDateFields(new Date()).date : madeFields.date,
+    withoutDates ? manufacturedDateFields(new Date()).time : madeFields.time
   );
 
   const print = useLabelPrint(
@@ -219,6 +224,8 @@ export default function LabelsScreen() {
     setDraft(null);
     setNormId(null);
     setLocationId('');
+    setTargetId('');
+    setBlankDates(false);
 
     const timer = setTimeout(
       () => controller.abort(), 60000
@@ -379,7 +386,7 @@ export default function LabelsScreen() {
   );
 
   const location = (printContext ?? context)?.locations.find(
-    l => l.id === locationId
+    l => l.id === (admin ? targetId || locationId : locationId)
   );
 
   const metadata = session?.user.user_metadata;
@@ -391,7 +398,7 @@ export default function LabelsScreen() {
       metadata?.last_name,
     ].filter(Boolean).join(' ').trim();
 
-  const crossRestaurant = !!location && location.id !== (printContext ?? context)?.locationId;
+  const crossRestaurant = !!location && (admin || location.id !== (printContext ?? context)?.locationId);
   const seniorNames = location?.senior_names ?? [];
   const employee = crossRestaurant
     ? seniorNames.length === 1 ? seniorNames[0] : seniorNames.includes(selectedSenior) ? selectedSenior : ''
@@ -561,12 +568,18 @@ export default function LabelsScreen() {
 
         {!loading && !error && (
           <View style={panel}>
-            <Text style={heading}>Ресторан печати</Text>
-            <Text style={{ color: colors.text }}>{location?.name || 'Не выбран'}</Text>
+            <Text style={heading}>Где печатаем</Text>
+            <Text style={{ color: colors.text }}>{context?.locations.find(l => l.id === locationId)?.name || 'Не выбран'}</Text>
             {context?.canChooseRestaurant && context.locations.map(l => chip(
               l.name, l.id === locationId,
               () => { if (!print.pending && !print.busy) chooseRestaurant(l.id, l.height_mm); }, l.id
             ))}
+            {admin && <>
+              <Text style={heading}>Для какого ресторана</Text>
+              {context?.locations.map(l => chip(l.name, l.id === (targetId || locationId), () => { if (!print.pending && !print.busy) { setTargetId(l.id); setSelectedSenior(''); } }, `target-${l.id}`))}
+              {chip(withoutDates ? '☑ Печать без дат' : '☐ Печать без дат', withoutDates, () => { if (!print.pending && !print.busy) setBlankDates(v => !v); })}
+              {withoutDates && <Text style={{ color: colors.muted }}>Заполните обе даты вручную перед использованием.</Text>}
+            </>}
             {crossRestaurant && seniorNames.length > 1 && seniorNames.map(n => chip(n, n === selectedSenior, () => setSelectedSenior(n)))}
             {crossRestaurant && !seniorNames.length && <Text style={{ color: colors.error }}>Старший бармен не назначен или не указано ФИО.</Text>}
             <Text style={{ color: colors.text }}>Сотрудник: {employee || 'Не указан'}</Text>
@@ -995,6 +1008,7 @@ export default function LabelsScreen() {
 
 
 
+              {!withoutDates && <>
               <Text style={{ color: colors.text }}>
                 Дата изготовления
               </Text>
@@ -1030,6 +1044,7 @@ export default function LabelsScreen() {
                   Указана будущая дата изготовления.
                 </Text>
               )}
+              </>}
             </View>
 
             <Text style={heading}>
@@ -1047,8 +1062,8 @@ export default function LabelsScreen() {
               temperature: norm?.temperature || '',
               conditions: norm?.storage_conditions || '',
               shelfLife: life ? formatShelfLife(life) : '',
-              manufacturedAt: madeAt ? formatLabelDate(madeAt) : '',
-              expiresAt: expiry ? formatLabelDate(expiry) : '',
+              manufacturedAt: withoutDates ? '_______________' : madeAt ? formatLabelDate(madeAt) : '',
+              expiresAt: withoutDates ? '_______________' : expiry ? formatLabelDate(expiry) : '',
               restaurant: location?.name || '',
               employee,
             }}/>
@@ -1091,6 +1106,7 @@ export default function LabelsScreen() {
                 if (validation || !printerReady) return;
 
                 void print.submit(locationId, {
+                  ...(admin ? { targetLocationId: location?.id } : {}),
                   widthMm: 58,
                   heightMm: labelHeight,
                   name,
@@ -1100,8 +1116,8 @@ export default function LabelsScreen() {
                   temperature: norm?.temperature || '',
                   conditions: norm?.storage_conditions || '',
                   shelfLife: life ? formatShelfLife(life) : '',
-                  manufacturedAt: madeAt ? formatLabelDate(madeAt) : '',
-                  expiresAt: expiry ? formatLabelDate(expiry) : '',
+                  manufacturedAt: withoutDates ? '_______________' : madeAt ? formatLabelDate(madeAt) : '',
+                  expiresAt: withoutDates ? '_______________' : expiry ? formatLabelDate(expiry) : '',
                   restaurant: location?.name || '',
                   employee,
                 }, copies);
