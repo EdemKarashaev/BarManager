@@ -2,7 +2,10 @@ import {
   calculateVariantAlcohol,
   formatAlcoholStrength,
 } from '@/lib/recipe-alcohol';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Crypto from 'expo-crypto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { enqueuePrint, fetchPrintJob, type PrintLabelData } from '@/lib/print-api';
 import { useLabelPrint } from '@/hooks/use-label-print';
 import { PrintDeviceStatus } from '@/components/print-device-status';
 import { fetchPrintContext, printStatusText, type PrintContext } from '@/lib/print-api';
@@ -127,6 +130,13 @@ export default function LabelsScreen() {
   const [blankDates, setBlankDates] = useState(false);
   const admin = !!staff?.isAdmin;
   const withoutDates = admin && blankDates;
+  const [bulk, setBulk] = useState(false);
+  const [bulkTargets, setBulkTargets] = useState<string[]>([]);
+  const [bulkQty, setBulkQty] = useState<Record<string,string>>({});
+  const [bulkSearch, setBulkSearch] = useState('');
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkStatus, setBulkStatus] = useState('');
+  const bulkLock = useRef(false);
   const [copies, setCopies] = useState(1);
   const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
   const [selectedSenior, setSelectedSenior] = useState('');
@@ -476,6 +486,68 @@ export default function LabelsScreen() {
         : null) ||
       (!employee ? (crossRestaurant ? 'Выберите старшего бармена ресторана.' : 'Заполните имя в профиле.') : null);
 
+  const bulkRows = recipes.filter(r => !hiddenSections.includes(recipeSection(r)) && !!normLinks[r.id]).flatMap(r => r.variants.map(v => ({ r, v, key: r.id + ':' + v.id })));
+  const bulkTotal = bulkRows.reduce((sum,row) => sum + bulkTargets.reduce((n,id) => n + (Number(bulkQty[row.key + ':' + id]) || 0),0),0);
+  async function runBulk() {
+    if (!admin || !session || bulkLock.current || !printerReady || print.pending || print.busy) return;
+    bulkLock.current = true;
+    setBulkRunning(true);
+    const key = 'barmanager:bulk:v1:' + session.user.id;
+    type Entry = { id: string; printer: string; label: PrintLabelData; copies: number; jobId?: string };
+    type Batch = { entries: Entry[]; index: number };
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      let batch: Batch;
+      if (raw) batch = JSON.parse(raw) as Batch;
+      else {
+        const entries: Entry[] = [];
+        const date = madeAt;
+        if (!date) throw new Error('Укажите дату изготовления');
+        for (const id of bulkTargets) {
+          const dest = (printContext ?? context)?.locations.find(l => l.id === id);
+          for (const row of bulkRows) {
+            const count = Number(bulkQty[row.key + ':' + id] || 0);
+            if (!count) continue;
+            if (!Number.isInteger(count) || count < 1 || count > 99) throw new Error('Количество от 1 до 99');
+            if (!dest || dest.senior_names?.length !== 1) throw new Error('Уточните старшего бармена: ' + (dest?.name || id));
+            const n = visibleNorms.find(n => n.id === normLinks[row.r.id]);
+            const life = parseShelfLife(n?.shelf_life ?? null);
+            const d = createLabelDraft(row.r,row.v);
+            const err = validateLabelDraft(row.v,d);
+            const alc = row.v.items.some(i => (i.ingredient?.alcohol?.abv ?? 0) > 0);
+            const prep = row.r.recipe_type === 'prep' || /^пф/i.test(row.r.name || '') || /полуфабрикат|заготовк/i.test(recipeSection(row.r));
+            const strength = alc && prep ? calculateVariantAlcohol(row.v) : null;
+            if (err || !n?.temperature?.trim() || !n?.storage_conditions?.trim() || !life || (alc && prep && strength === null)) throw new Error((row.r.name || '') + ': проверьте ТТК и норму хранения');
+            const expiry = calculateLabelExpiry(date,life);
+            if (!expiry) throw new Error('Некорректный срок хранения');
+            entries.push({ id: Crypto.randomUUID(), printer: locationId, copies: count, label: { targetLocationId: id, widthMm: 58, heightMm: labelHeight, name: labelProductName(row.r,row.v,d), composition: labelComposition(row.v,d), yieldText: String(d.yieldAmount) + ' ' + d.yieldUnit, alcoholStrength: strength === null ? undefined : formatAlcoholStrength(strength), temperature: n.temperature, conditions: n.storage_conditions, shelfLife: formatShelfLife(life), manufacturedAt: withoutDates ? '_______________' : formatLabelDate(date), expiresAt: withoutDates ? '_______________' : formatLabelDate(expiry), restaurant: dest.name, employee: dest.senior_names[0] } });
+          }
+        }
+        if (!entries.length) throw new Error('Укажите количество');
+        batch = { entries, index: 0 };
+        await AsyncStorage.setItem(key,JSON.stringify(batch));
+      }
+      while (batch.index < batch.entries.length) {
+        const e = batch.entries[batch.index];
+        setBulkStatus('Задание ' + (batch.index + 1) + ' из ' + batch.entries.length + ': ' + e.label.restaurant + ' · ' + e.label.name);
+        let job = e.jobId ? await fetchPrintJob(e.jobId) : await enqueuePrint(e.id,e.printer,e.label,e.copies);
+        e.jobId = job.job_id;
+        await AsyncStorage.setItem(key,JSON.stringify(batch));
+        while (job.status === 'queued' || job.status === 'processing') {
+          await new Promise(resolve => setTimeout(resolve,2000));
+          job = await fetchPrintJob(e.jobId);
+        }
+        if (job.status !== 'submitted') throw new Error('Остановлено: ' + printStatusText(job.status) + '. Проверьте задание; повторная печать автоматически не выполняется.');
+        batch.index++;
+        await AsyncStorage.setItem(key,JSON.stringify(batch));
+      }
+      await AsyncStorage.removeItem(key);
+      setBulkQty({});
+      setBulkStatus('Все задания переданы Windows.');
+    } catch (e) { setBulkStatus(e instanceof Error ? e.message : 'Ошибка массовой печати'); }
+    finally { bulkLock.current = false; setBulkRunning(false); }
+  }
+
   const panel = {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -622,7 +694,43 @@ export default function LabelsScreen() {
             </>}
           </View>
         )}
-        {!loading && !error && (
+        {admin && !loading && !error && <View style={panel}>
+          {chip('Массовая печать', bulk, () => { if (!bulkRunning && !print.pending) setBulk(v => !v); })}
+          {bulk && <>
+            <Text style={heading}>Принтер</Text>
+            {context?.locations.map(l => chip(l.name,l.id === locationId,() => { if (!bulkRunning) chooseRestaurant(l.id,l.height_mm); },'bulk-printer-'+l.id))}
+            <Text style={heading}>Формат</Text>
+            {chip('58 × 35',labelHeight === 35,() => { if (!bulkRunning) setLabelHeight(35); })}
+            {chip('58 × 60',labelHeight === 60,() => { if (!bulkRunning) setLabelHeight(60); })}
+            <Text style={heading}>Рестораны назначения</Text>
+            {chip('Выбрать все / снять все',false,() => { if (!bulkRunning) setBulkTargets(prev => prev.length === context?.locations.length ? [] : (context?.locations ?? []).map(l => l.id)); })}
+            {context?.locations.map(l => chip((bulkTargets.includes(l.id) ? '☑ ' : '☐ ') + l.name,bulkTargets.includes(l.id),() => { if (!bulkRunning) setBulkTargets(prev => prev.includes(l.id) ? prev.filter(id => id !== l.id) : [...prev,l.id]); },'bulk-target-'+l.id))}
+            {chip('Без дат для всех',withoutDates,() => { if (!bulkRunning) setBlankDates(v => !v); })}
+            {!withoutDates && <View style={{gap: 6}}>
+              <Text style={heading}>Дата и время изготовления</Text>
+              <TextInput style={inputStyle} value={madeFields.date} editable={!bulkRunning} onChangeText={date => setMadeFields(prev => ({...prev,date}))}/>
+              <TextInput style={inputStyle} value={madeFields.time} editable={!bulkRunning} onChangeText={time => setMadeFields(prev => ({...prev,time}))}/>
+            </View>}
+            <TextInput style={inputStyle} placeholder="Поиск позиции" placeholderTextColor={colors.muted} value={bulkSearch} onChangeText={setBulkSearch}/>
+            <ScrollView horizontal>
+              <View style={{gap: 6}}>
+                <View style={{flexDirection:'row',gap: 6}}>
+                  <Text style={{...heading,width: 180}}>ТТК</Text>
+                  {bulkTargets.map(id => <Text key={id} style={{...heading,width: 85}}>{context?.locations.find(l => l.id === id)?.name}</Text>)}
+                </View>
+                {bulkRows.filter(row => matchesRecipe(row.r,bulkSearch)).map(row => <View key={row.key} style={{flexDirection:'row',gap:6,alignItems:'center'}}>
+                  <Text style={{color:colors.text,width:180}}>{row.r.name}{row.r.variants.length > 1 ? ' · ' + row.v.name : ''}</Text>
+                  {bulkTargets.map(id => <TextInput key={id} style={{...inputStyle,width:85}} keyboardType="number-pad" editable={!bulkRunning} placeholder="0" placeholderTextColor={colors.muted} value={bulkQty[row.key+':'+id] || ''} onChangeText={v => { if (/^\d{0,2}$/.test(v)) setBulkQty(prev => ({...prev,[row.key+':'+id]:v})); }}/>)}
+                </View>)}
+              </View>
+            </ScrollView>
+            <Text style={heading}>Всего: {bulkTotal} шт.</Text>
+            {chip(bulkRunning ? 'Печать…' : 'Печать / продолжить сохранённую партию',false,() => { void runBulk(); })}
+            <Text style={{color:colors.text}}>{bulkStatus}</Text>
+            <Text style={{color:colors.muted}}>Только ТТК с привязанными нормами. При ошибке партия останавливается.</Text>
+          </>}
+        </View>}
+        {!bulk && !loading && !error && (
           <View style={panel}>
             <Text style={heading}>Где печатаем</Text>
             <Text style={{ color: colors.text }}>{context?.locations.find(l => l.id === locationId)?.name || 'Не выбран'}</Text>
@@ -1153,7 +1261,7 @@ export default function LabelsScreen() {
 
             <Pressable
               disabled={
-                !!validation ||
+                bulk || bulkRunning || !!validation ||
                 !printerReady ||
                 print.busy ||
                 print.pending
