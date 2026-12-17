@@ -109,6 +109,7 @@ export function formatAlcoholStrength(
 export function calculateVariantAlcohol(
   variant: import('./recipe-model').Recipe['variants'][number],
 ): number | null {
+  if (variant.alcohol_calculation_enabled === false) return null;
   const output = variant.batch_yield_ml;
   const base = variant.alcohol_yield_ml;
   if (base == null) return null;
