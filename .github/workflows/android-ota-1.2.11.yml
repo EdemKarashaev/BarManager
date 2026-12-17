@@ -35,3 +35,19 @@ jobs:
           --channel preview --platform android --environment preview
           --message 'Bar Manager 1.2.11 — адреса ресторанов и таблицы заказов Excel'
           --non-interactive --json
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarManager-Web-1.2.11
+          path: dist/
+          if-no-files-found: error
