@@ -30,6 +30,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
   const [toggling, setToggling] = useState<string | null>(null);
   const [error, setError] = useState('');
   const today = writeoffToday();
+  const preview = month > today.slice(0, 7);
   const dates = writeoffMonthDays(month);
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);
@@ -72,15 +73,16 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
         <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
           {new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))}
         </Text>
-        <WriteoffButton title="Месяц ›" disabled={month >= today.slice(0, 7)} onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
+        <WriteoffButton title="Месяц ›" onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
         <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting || !!toggling} onPress={() => void download()} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
-        <WriteoffButton title="Управление строками" onPress={() => setManageRows(true)} />
+        {!preview && <WriteoffButton title="Управление строками" onPress={() => setManageRows(true)} />}
       </View>
       {error ? <WriteoffText alert>{error}</WriteoffText> : null}
-      <WriteoffText muted>Галочка «Нет» скрывает позицию в этом ресторане и исключает её из Excel. Заявки на проверке отмечены точкой, на доработке — кружком.</WriteoffText>
+      {preview ? <WriteoffText muted>Предпросмотр. Вносить списания можно с {writeoffDateLabel(dates[0])}. Доступна выгрузка в Excel.</WriteoffText>
+        : <WriteoffText muted>Галочка «Нет» скрывает позицию в этом ресторане и исключает её из Excel. Заявки на проверке отмечены точкой, на доработке — кружком.</WriteoffText>}
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}>
         <View style={{ zIndex: 1, borderRightWidth: 1, borderColor: colors.border }}>
           <View style={{ flexDirection: 'row' }}>
@@ -94,9 +96,9 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityLabel={`Нет в ресторане, ${row.name}`}
-                  accessibilityState={{ checked: hidden, disabled: !!toggling || exporting }}
+                  accessibilityState={{ checked: hidden, disabled: preview || !!toggling || exporting }}
                   aria-checked={hidden}
-                  disabled={!!toggling || exporting}
+                  disabled={preview || !!toggling || exporting}
                   onPress={() => void toggleHidden(row)}
                   style={{
                     width: checkboxWidth, height: ROW_HEIGHT, borderRightWidth: 1, borderBottomWidth: 1,
@@ -108,7 +110,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
                   </Text>
                 </Pressable>
                 <GridCell width={nameWidth} label={row.name} subtitle={hidden ? 'Нет в ресторане' : row.unit || row.category} alignStart
-                  onPress={() => setDialog({ kind: 'rule', row })} accessibilityLabel={`Изменить название, ${row.name}`} />
+                  onPress={preview ? undefined : () => setDialog({ kind: 'rule', row })} accessibilityLabel={preview ? row.name : `Изменить название, ${row.name}`} />
               </View>
             );
           })}
@@ -122,7 +124,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
               <View key={date} style={date === today ? { backgroundColor: mode === 'light' ? '#fff6ec' : '#2c211c' } : undefined}>
                 <GridCell width={DATE_WIDTH} header label={date.slice(-2) + (pending ? ' •' : draft ? ' ◦' : '')}
                   accessibilityLabel={`${writeoffDateLabel(date)}${day ? ', ' + writeoffStatusLabel(day.status).toLowerCase() : ''}`}
-                  onPress={day ? () => setReview(date) : undefined} />
+                  onPress={day && date <= today ? () => setReview(date) : undefined} />
                 {rows.map(row => {
                   const entry = day?.entries[row.item_key];
                   return (
