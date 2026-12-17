@@ -302,7 +302,7 @@ export function RecipeCreate({
         !v.items.length ||
         v.items.length > 200 ||
         (v.amount.trim() && !validNumber(v.amount)) ||
-        (type === 'prep' && v.alcoholEnabled && (!v.alcoholYield.trim() || !v.batchYield.trim())) ||
+        (v.alcoholEnabled && (!v.alcoholYield.trim() || !v.batchYield.trim())) ||
         (v.alcoholYield.trim() && (!validNumber(v.alcoholYield) || !v.batchYield.trim() || Number(v.alcoholYield.replace(',', '.')) <= 0 || Number(v.alcoholYield.replace(',', '.')) > Number(v.batchYield.replace(',', '.')))) ||
         (v.batchYield.trim() && (
           !validNumber(v.batchYield) ||
@@ -351,7 +351,7 @@ export function RecipeCreate({
       yield_amount: numeric(v.amount),
       batch_yield_ml: numeric(v.batchYield),
       alcohol_yield_ml: numeric(v.alcoholYield),
-      alcohol_calculation_enabled: type === 'prep' && v.alcoholEnabled,
+      alcohol_calculation_enabled: v.alcoholEnabled,
       yield_unit: v.unit.trim(),
       items: v.items.map(i => {
         const matches = ingredients.filter(x =>
@@ -627,6 +627,8 @@ export function RecipeCreate({
               </Pressable>
             </>}
 
+            {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: alcoholEnabled }} disabled={busy} onPress={() => setAlcoholEnabled(v => !v)} style={{ padding: 10, backgroundColor: colors.surface, borderRadius: 7 }}><Text style={{ color: colors.text }}>{alcoholEnabled ? '☑' : '☐'} Рассчитывать крепость продукта</Text></Pressable>}
+
             <>
             <Text style={{
               color: colors.text,
@@ -781,8 +783,7 @@ export function RecipeCreate({
 
             </>
 
-            {type === 'prep' && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: alcoholEnabled }} disabled={busy} onPress={() => setAlcoholEnabled(v => !v)} style={{ padding: 10, backgroundColor: colors.surface, borderRadius: 7 }}><Text style={{ color: colors.text }}>{alcoholEnabled ? '☑' : '☐'} Рассчитывать крепость продукта</Text></Pressable>}
-            {type === 'prep' && alcoholEnabled && <>
+            {alcoholEnabled && <>
               <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>Выход алкогольной основы, мл</Text>
               <TextInput editable={!busy} value={alcoholYield} onChangeText={setAlcoholYield} keyboardType="decimal-pad" placeholder="После фильтрации, до разбавления" placeholderTextColor={colors.muted} style={inputStyle} />
               <Text style={{
