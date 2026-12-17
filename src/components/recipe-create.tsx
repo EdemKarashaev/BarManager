@@ -31,6 +31,7 @@ type VolumeVariant = {
   amount: string;
   batchYield: string;
   alcoholYield: string;
+  alcoholEnabled: boolean;
   unit: string;
   items: Item[];
 };
@@ -68,6 +69,7 @@ export function RecipeCreate({
   const [amount, setAmount] = useState('');
   const [batchYield, setBatchYield] = useState('');
   const [alcoholYield, setAlcoholYield] = useState('');
+  const [alcoholEnabled, setAlcoholEnabled] = useState(false);
   const [yieldUnit, setYieldUnit] = useState('мл');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -85,6 +87,7 @@ export function RecipeCreate({
         amount,
         batchYield,
         alcoholYield,
+        alcoholEnabled,
         unit: yieldUnit,
         items,
       }];
@@ -92,7 +95,7 @@ export function RecipeCreate({
 
     return variants.map((v, index) =>
       index === variantIndex
-        ? { ...v, items, amount, batchYield, alcoholYield, unit: yieldUnit }
+        ? { ...v, items, amount, batchYield, alcoholYield, alcoholEnabled, unit: yieldUnit }
         : v
     );
   }
@@ -109,6 +112,7 @@ export function RecipeCreate({
     setAmount(selected.amount);
     setBatchYield(selected.batchYield);
     setAlcoholYield(selected.alcoholYield);
+    setAlcoholEnabled(selected.alcoholEnabled);
     setYieldUnit(selected.unit);
   }
 
@@ -122,6 +126,7 @@ export function RecipeCreate({
       amount: '',
       batchYield: '',
       alcoholYield: '',
+      alcoholEnabled: false,
       unit: 'мл',
       items: [emptyItem()],
     };
@@ -133,6 +138,7 @@ export function RecipeCreate({
     setAmount('');
     setBatchYield('');
     setAlcoholYield('');
+    setAlcoholEnabled(false);
     setYieldUnit('мл');
   }
 
@@ -171,6 +177,7 @@ export function RecipeCreate({
     setAmount('');
     setBatchYield('');
     setAlcoholYield('');
+    setAlcoholEnabled(false);
     setYieldUnit('мл');
     setError('');
     setConfirmClose(false);
@@ -191,6 +198,7 @@ export function RecipeCreate({
             ? '' : String(v.yield_amount),
           batchYield: v.batch_yield_ml == null
             ? '' : String(v.batch_yield_ml),
+          alcoholEnabled: v.alcohol_calculation_enabled ?? (v.alcohol_yield_ml != null && v.batch_yield_ml != null),
           alcoholYield: v.alcohol_yield_ml == null ? '' : String(v.alcohol_yield_ml),
           unit: v.yield_unit ?? '',
           items: v.items.map(i => ({
@@ -212,6 +220,7 @@ export function RecipeCreate({
         setAmount(loaded[0].amount);
         setBatchYield(loaded[0].batchYield);
         setAlcoholYield(loaded[0].alcoholYield);
+        setAlcoholEnabled(loaded[0].alcoholEnabled);
         setYieldUnit(loaded[0].unit);
       }
 
@@ -293,6 +302,7 @@ export function RecipeCreate({
         !v.items.length ||
         v.items.length > 200 ||
         (v.amount.trim() && !validNumber(v.amount)) ||
+        (type === 'prep' && v.alcoholEnabled && (!v.alcoholYield.trim() || !v.batchYield.trim())) ||
         (v.alcoholYield.trim() && (!validNumber(v.alcoholYield) || !v.batchYield.trim() || Number(v.alcoholYield.replace(',', '.')) <= 0 || Number(v.alcoholYield.replace(',', '.')) > Number(v.batchYield.replace(',', '.')))) ||
         (v.batchYield.trim() && (
           !validNumber(v.batchYield) ||
@@ -341,6 +351,7 @@ export function RecipeCreate({
       yield_amount: numeric(v.amount),
       batch_yield_ml: numeric(v.batchYield),
       alcohol_yield_ml: numeric(v.alcoholYield),
+      alcohol_calculation_enabled: type === 'prep' && v.alcoholEnabled,
       yield_unit: v.unit.trim(),
       items: v.items.map(i => {
         const matches = ingredients.filter(x =>
@@ -770,7 +781,8 @@ export function RecipeCreate({
 
             </>
 
-            {(type === 'prep' || !!batchYield || !!alcoholYield) && <>
+            {type === 'prep' && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: alcoholEnabled }} disabled={busy} onPress={() => setAlcoholEnabled(v => !v)} style={{ padding: 10, backgroundColor: colors.surface, borderRadius: 7 }}><Text style={{ color: colors.text }}>{alcoholEnabled ? '☑' : '☐'} Рассчитывать крепость продукта</Text></Pressable>}
+            {type === 'prep' && alcoholEnabled && <>
               <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>Выход алкогольной основы, мл</Text>
               <TextInput editable={!busy} value={alcoholYield} onChangeText={setAlcoholYield} keyboardType="decimal-pad" placeholder="После фильтрации, до разбавления" placeholderTextColor={colors.muted} style={inputStyle} />
               <Text style={{
