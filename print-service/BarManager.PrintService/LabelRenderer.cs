@@ -112,7 +112,7 @@ internal static class LabelRenderer
             path.AddArc(2, 2, 3.6f, 3.6f, 180, 90);
             path.AddArc(52.4f, 2, 3.6f, 3.6f, 270, 90);
             path.AddArc(52.4f, data.HeightMm - 5.6f, 3.6f, 3.6f, 0, 90);
-            path.AddArc(2, 54.4f, 3.6f, 3.6f, 90, 90);
+            path.AddArc(2, data.HeightMm - 5.6f, 3.6f, 3.6f, 90, 90);
 
             path.CloseFigure();
 
@@ -194,7 +194,7 @@ internal static class LabelRenderer
         if (!compact) Text("Ресторан: " + Value(data.Restaurant), small);
         Text("Сотрудник: " + Value(data.Employee), small);
 
-        y += 0.5f;
+        y += compact ? 1.2f : 0.5f;
 
         Text("Подпись: ______________________", body);
 
