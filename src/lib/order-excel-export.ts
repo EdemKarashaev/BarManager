@@ -51,7 +51,7 @@ async function workbookBase64(rows: ExportSummaryRow[], locations: ExportLocatio
   zip.file('xl/workbook.xml', `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="Заказ" sheetId="1" r:id="rId1"/></sheets></workbook>`);
 
   const border = ['left','right','top','bottom'].map(side =>
-    `<${side} style="thin"><color rgb="FFB7C9D0"/></${side}>`).join('');
+    `<${side} style="thin"><color rgb="FF000000"/></${side}>`).join('');
   const formats = [[1,2,'center'],[0,0,'left'],[0,0,'center'],[2,3,'left'],[2,3,'center'],[0,4,'left']];
   zip.file('xl/styles.xml', `<styleSheet xmlns="${ns}">
     <fonts count="3">${['FF183344','FFFFFFFF','FF134E4A'].map((color,i) =>
