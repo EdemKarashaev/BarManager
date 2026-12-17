@@ -20,6 +20,7 @@ export type PrintContext = {
 };
 
 export type PrintLabelData = {
+  targetLocationId?: string;
   widthMm?: 58;
   heightMm?: 35 | 60;
   name: string;
