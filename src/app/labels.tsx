@@ -133,6 +133,7 @@ export default function LabelsScreen() {
   const [bulk, setBulk] = useState(false);
   const [bulkTargets, setBulkTargets] = useState<string[]>([]);
   const [bulkQty, setBulkQty] = useState<Record<string,string>>({});
+  const [bulkYield, setBulkYield] = useState<Record<string,{amount:string;unit:string}>>({});
   const [bulkSearch, setBulkSearch] = useState('');
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkStatus, setBulkStatus] = useState('');
@@ -488,9 +489,14 @@ export default function LabelsScreen() {
 
   const bulkRows = recipes.filter(r => !hiddenSections.includes(recipeSection(r)) && !!normLinks[r.id]).flatMap(r => r.variants.map(v => ({ r, v, key: r.id + ':' + v.id })));
   const bulkTotal = bulkRows.reduce((sum,row) => sum + bulkTargets.reduce((n,id) => n + (Number(bulkQty[row.key + ':' + id]) || 0),0),0);
+  function bulkDraft(row: (typeof bulkRows)[number]) {
+    const d = createLabelDraft(row.r,row.v);
+    const override = bulkYield[row.key];
+    return override ? {...d,yieldAmount:override.amount,yieldUnit:override.unit} : d;
+  }
   function bulkRowError(row: (typeof bulkRows)[number]) {
     const n = visibleNorms.find(n => n.id === normLinks[row.r.id]);
-    const err = validateLabelDraft(row.v, createLabelDraft(row.r,row.v));
+    const err = validateLabelDraft(row.v, bulkDraft(row));
     if (err) return String(err);
     if (!n) return 'Не привязана доступная норма хранения';
     if (!n.temperature?.trim()) return 'Не указана температура хранения';
@@ -527,7 +533,7 @@ export default function LabelsScreen() {
             if (!dest || dest.senior_names?.length !== 1) throw new Error('Уточните старшего бармена: ' + (dest?.name || id));
             const n = visibleNorms.find(n => n.id === normLinks[row.r.id]);
             const life = parseShelfLife(n?.shelf_life ?? null);
-            const d = createLabelDraft(row.r,row.v);
+            const d = bulkDraft(row);
             const err = validateLabelDraft(row.v,d);
             const alc = row.v.items.some(i => (i.ingredient?.alcohol?.abv ?? 0) > 0);
             const prep = row.r.recipe_type === 'prep' || /^пф/i.test(row.r.name || '') || /полуфабрикат|заготовк/i.test(recipeSection(row.r));
@@ -731,12 +737,17 @@ export default function LabelsScreen() {
               <View style={{gap: 6}}>
                 <View style={{flexDirection:'row',gap: 6}}>
                   <Text style={{...heading,width: 180}}>ТТК</Text>
+                  <Text style={{...heading,width:170}}>Выход порции</Text>
                   {bulkTargets.map(id => <Text key={id} style={{...heading,width: 85}}>{context?.locations.find(l => l.id === id)?.name}</Text>)}
                 </View>
                 {bulkRows.filter(row => matchesRecipe(row.r,bulkSearch)).map(row => <View key={row.key} style={{flexDirection:'row',gap:6,alignItems:'center'}}>
                   <View style={{width:180}}>
                     <Text style={{color:bulkInvalid.includes(row) ? colors.error : colors.text}}>{row.r.name}{row.r.variants.length > 1 ? ' · ' + row.v.name : ''}</Text>
                     {bulkInvalid.includes(row) && <Text style={{color:colors.error,fontSize:12}}>{bulkRowError(row)}</Text>}
+                  </View>
+                  <View style={{width:170,flexDirection:'row',gap:4}}>
+                    <TextInput style={{...inputStyle,flex:1,minWidth:70}} keyboardType="decimal-pad" editable={!bulkRunning} placeholder="Выход" placeholderTextColor={colors.muted} value={bulkDraft(row).yieldAmount} onChangeText={amount => {setBulkStatus('');setBulkYield(prev => ({...prev,[row.key]:{amount,unit:bulkDraft(row).yieldUnit}}));}}/>
+                    <TextInput style={{...inputStyle,width:65}} editable={!bulkRunning} placeholder="мл / г" placeholderTextColor={colors.muted} value={bulkDraft(row).yieldUnit} onChangeText={unit => {setBulkStatus('');setBulkYield(prev => ({...prev,[row.key]:{amount:bulkDraft(row).yieldAmount,unit}}));}}/>
                   </View>
                   {bulkTargets.map(id => <TextInput key={id} style={{...inputStyle,width:85,borderColor:bulkInvalid.includes(row) && Number(bulkQty[row.key+':'+id]) > 0 ? colors.error : colors.border}} keyboardType="number-pad" editable={!bulkRunning} placeholder="0" placeholderTextColor={colors.muted} value={bulkQty[row.key+':'+id] || ''} onChangeText={v => { if (/^\d{0,2}$/.test(v)) { setBulkStatus(''); setBulkQty(prev => ({...prev,[row.key+':'+id]:v})); } }}/>)}
                 </View>)}
