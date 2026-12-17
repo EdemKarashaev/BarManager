@@ -488,10 +488,25 @@ export default function LabelsScreen() {
 
   const bulkRows = recipes.filter(r => !hiddenSections.includes(recipeSection(r)) && !!normLinks[r.id]).flatMap(r => r.variants.map(v => ({ r, v, key: r.id + ':' + v.id })));
   const bulkTotal = bulkRows.reduce((sum,row) => sum + bulkTargets.reduce((n,id) => n + (Number(bulkQty[row.key + ':' + id]) || 0),0),0);
+  function bulkRowError(row: (typeof bulkRows)[number]) {
+    const n = visibleNorms.find(n => n.id === normLinks[row.r.id]);
+    const err = validateLabelDraft(row.v, createLabelDraft(row.r,row.v));
+    if (err) return String(err);
+    if (!n) return 'Не привязана доступная норма хранения';
+    if (!n.temperature?.trim()) return 'Не указана температура хранения';
+    if (!n.storage_conditions?.trim()) return 'Не указаны условия хранения';
+    if (!parseShelfLife(n.shelf_life)) return 'Некорректный срок хранения: ' + (n.shelf_life || 'не указан');
+    const alc = row.v.items.some(i => (i.ingredient?.alcohol?.abv ?? 0) > 0);
+    const prep = row.r.recipe_type === 'prep' || /^пф/i.test(row.r.name || '') || /полуфабрикат|заготовк/i.test(recipeSection(row.r));
+    if (alc && prep && calculateVariantAlcohol(row.v) === null) return 'Не удалось рассчитать крепость';
+    return '';
+  }
+  const bulkInvalid = bulkRows.filter(row => bulkTargets.some(id => Number(bulkQty[row.key+':'+id]) > 0) && !!bulkRowError(row));
   async function runBulk() {
     if (!admin || !session || bulkLock.current || !printerReady || print.pending || print.busy) return;
     bulkLock.current = true;
     setBulkRunning(true);
+    setBulkStatus('');
     const key = 'barmanager:bulk:v1:' + session.user.id;
     type Entry = { id: string; printer: string; label: PrintLabelData; copies: number; jobId?: string };
     type Batch = { entries: Entry[]; index: number };
@@ -517,7 +532,7 @@ export default function LabelsScreen() {
             const alc = row.v.items.some(i => (i.ingredient?.alcohol?.abv ?? 0) > 0);
             const prep = row.r.recipe_type === 'prep' || /^пф/i.test(row.r.name || '') || /полуфабрикат|заготовк/i.test(recipeSection(row.r));
             const strength = alc && prep ? calculateVariantAlcohol(row.v) : null;
-            if (err || !n?.temperature?.trim() || !n?.storage_conditions?.trim() || !life || (alc && prep && strength === null)) throw new Error((row.r.name || '') + ': проверьте ТТК и норму хранения');
+            if (err || !n?.temperature?.trim() || !n?.storage_conditions?.trim() || !life || (alc && prep && strength === null)) throw new Error((row.r.name || '') + ': ' + bulkRowError(row));
             const expiry = calculateLabelExpiry(date,life);
             if (!expiry) throw new Error('Некорректный срок хранения');
             entries.push({ id: Crypto.randomUUID(), printer: locationId, copies: count, label: { targetLocationId: id, widthMm: 58, heightMm: labelHeight, name: labelProductName(row.r,row.v,d), composition: labelComposition(row.v,d), yieldText: String(d.yieldAmount) + ' ' + d.yieldUnit, alcoholStrength: strength === null ? undefined : formatAlcoholStrength(strength), temperature: n.temperature, conditions: n.storage_conditions, shelfLife: formatShelfLife(life), manufacturedAt: withoutDates ? '_______________' : formatLabelDate(date), expiresAt: withoutDates ? '_______________' : formatLabelDate(expiry), restaurant: dest.name, employee: dest.senior_names[0] } });
@@ -627,7 +642,7 @@ export default function LabelsScreen() {
           padding: 16,
           gap: 16,
           width: '100%',
-          maxWidth: 720,
+          maxWidth: bulk ? 1400 : 720,
           alignSelf: 'center',
         }}
       >
@@ -719,14 +734,16 @@ export default function LabelsScreen() {
                   {bulkTargets.map(id => <Text key={id} style={{...heading,width: 85}}>{context?.locations.find(l => l.id === id)?.name}</Text>)}
                 </View>
                 {bulkRows.filter(row => matchesRecipe(row.r,bulkSearch)).map(row => <View key={row.key} style={{flexDirection:'row',gap:6,alignItems:'center'}}>
-                  <Text style={{color:colors.text,width:180}}>{row.r.name}{row.r.variants.length > 1 ? ' · ' + row.v.name : ''}</Text>
-                  {bulkTargets.map(id => <TextInput key={id} style={{...inputStyle,width:85}} keyboardType="number-pad" editable={!bulkRunning} placeholder="0" placeholderTextColor={colors.muted} value={bulkQty[row.key+':'+id] || ''} onChangeText={v => { if (/^\d{0,2}$/.test(v)) setBulkQty(prev => ({...prev,[row.key+':'+id]:v})); }}/>)}
+                  <View style={{width:180}}>
+                    <Text style={{color:bulkInvalid.includes(row) ? colors.error : colors.text}}>{row.r.name}{row.r.variants.length > 1 ? ' · ' + row.v.name : ''}</Text>
+                    {bulkInvalid.includes(row) && <Text style={{color:colors.error,fontSize:12}}>{bulkRowError(row)}</Text>}
+                  </View>
+                  {bulkTargets.map(id => <TextInput key={id} style={{...inputStyle,width:85,borderColor:bulkInvalid.includes(row) && Number(bulkQty[row.key+':'+id]) > 0 ? colors.error : colors.border}} keyboardType="number-pad" editable={!bulkRunning} placeholder="0" placeholderTextColor={colors.muted} value={bulkQty[row.key+':'+id] || ''} onChangeText={v => { if (/^\d{0,2}$/.test(v)) { setBulkStatus(''); setBulkQty(prev => ({...prev,[row.key+':'+id]:v})); } }}/>)}
                 </View>)}
               </View>
             </ScrollView>
             <Text style={heading}>Всего: {bulkTotal} шт.</Text>
-            {chip(bulkRunning ? 'Печать…' : 'Печать / продолжить сохранённую партию',false,() => { void runBulk(); })}
-            <Text style={{color:colors.text}}>{bulkStatus}</Text>
+
             <Text style={{color:colors.muted}}>Только ТТК с привязанными нормами. При ошибке партия останавливается.</Text>
           </>}
         </View>}
@@ -749,12 +766,12 @@ export default function LabelsScreen() {
             <Text style={{ color: colors.text }}>Сотрудник: {employee || 'Не указан'}</Text>
           </View>
         )}
-        <View style={panel}>
+        {!bulk && <View style={panel}>
           <Text style={heading}>Размер этикетки</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {([60, 35] as const).map(h => chip(`58 × ${h} мм`, labelHeight === h, () => chooseLabelHeight(h)))}
           </View>
-        </View>
+        </View>}
 
         {loading && <ActivityIndicator />}
 
@@ -846,6 +863,7 @@ export default function LabelsScreen() {
             onRefresh={() => void refreshPrinter()}
           />
 
+          {!bulk && <>
           <Text style={heading}>1. Раздел ТТК</Text>
 
           <LabelSectionControls
@@ -1316,8 +1334,17 @@ export default function LabelsScreen() {
                 : 'Компьютер ресторана не подключён или не в сети.'}
             </Text>
           </>}
+          </>}
         </>}
       </ScrollView>
+      {bulk && admin && <View style={{...panel,margin:8}}>
+        {!!bulkStatus && <Text style={{color:colors.text}}>{bulkStatus}</Text>}
+        {bulkInvalid.length > 0 && <Text style={{color:colors.error}}>Проверьте выбранные позиции: {bulkInvalid.length}</Text>}
+        {!printerReady && <Text style={{color:colors.error}}>Принтер не подключён или не в сети</Text>}
+        <Pressable accessibilityRole="button" disabled={bulkRunning || !printerReady || !!print.pending || print.busy} onPress={() => void runBulk()} style={{backgroundColor:colors.primary,padding:16,borderRadius:12,alignItems:'center',opacity:bulkRunning || !printerReady || print.pending || print.busy ? 0.5 : 1}}>
+          <Text style={{color:colors.onPrimary,fontWeight:'800'}}>{bulkRunning ? 'Печать…' : bulkTotal ? `Напечатать ${bulkTotal} этикеток` : 'Продолжить сохранённую партию'}</Text>
+        </Pressable>
+      </View>}
 
       {normEditorOpen && canAddNorm && (
         <StorageEditor
