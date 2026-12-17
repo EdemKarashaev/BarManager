@@ -1,0 +1,361 @@
+// Standalone private Apps Script. Enable the Google Sheets advanced service.
+const BOOK = '1XpEMWM_ic2eEruqCYpYloklPLsdsakChW6WQooe0lwY';
+const TABS = {"Озерки":924390137,"Васька":196829976,"Восход":325246496,"Фьюче":0,"Площадь":2030720532,"ЮЗ":1752651324,"Победа":1664528142};
+const endpoint = 'https://cdiunbffdbyzmmthehic.supabase.co/rest/v1/rpc/bm_sheet_dec26';
+
+function exchange(tab, rows, month) {
+  const props = PropertiesService.getScriptProperties();
+  const api = props.getProperty('PUBLISHABLE_KEY');
+  if (!api || !api.startsWith('sb_publishable_')) throw Error('Проверьте PUBLISHABLE_KEY');
+  const cache=CacheService.getUserCache();
+  let token=cache.get('sheet_session');
+  if(!token) {
+    const email=props.getProperty('SYNC_EMAIL'), password=props.getProperty('SYNC_PASSWORD');
+    if(!email||!password) throw Error('Проверьте свойства проекта');
+    const login=UrlFetchApp.fetch(endpoint.split('/rest/')[0]+'/auth/v1/token?grant_type=password',{
+      method:'post',contentType:'application/json',headers:{apikey:api},
+      payload:JSON.stringify({email,password}),muteHttpExceptions:true
+    });
+    if(login.getResponseCode()!==200) throw Error('Не удалось войти в Supabase');
+    const session=JSON.parse(login.getContentText());
+    token=session.access_token;
+    if(!token) throw Error('Нет сеанса Supabase');
+    cache.put('sheet_session',token,Math.max(1,Math.min(3000,session.expires_in-120)));
+  }
+  const res = UrlFetchApp.fetch(month ? endpoint.replace('bm_sheet_dec26','bm_sheet_month') : endpoint, {
+    method:'post', contentType:'application/json', headers:{apikey:api,Authorization:'Bearer '+token},
+    payload:JSON.stringify({p_tab:tab,p_rows:rows,p_month:month && month+'-01'}),muteHttpExceptions:true
+  });
+  if (res.getResponseCode() !== 200) {
+    if(res.getResponseCode()===401) cache.remove('sheet_session');
+    throw Error('Supabase HTTP '+res.getResponseCode()+' '+String(JSON.parse(res.getContentText()).code || ''));
+  }
+  return JSON.parse(res.getContentText());
+}
+
+function normalized(label) {
+  return String(label || '').normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
+}
+function numberOf(v) {
+  if(typeof v==='number') return Number.isFinite(v) ? v : null;
+  if(typeof v!=='string' || !/^\d+([,.]\d+)?$/.test(v.trim())) return null;
+  return Number(v.trim().replace(',','.'));
+}
+function plan(tab, grid, db) {
+  if (!Object.prototype.hasOwnProperty.call(TABS,tab) ||
+      !Array.from({length:31},(_,i)=>Number(grid[1][i+3])===i+1).every(Boolean))
+    throw Error('Проверьте лист и даты');
+  const names = new Map(), keys = new Map();
+  const issues=[], imports=[], writes=[], validations=[];
+  function index(map,label,id) {
+    const n=normalized(label);
+    if(n) map.set(n,map.has(n)?null:id);
+  }
+  grid.forEach((row,i)=>index(names,row[0],i));
+  Object.keys(db.rules).forEach(k=>index(keys,db.rules[k].name,k));
+  let next=grid.length;
+  while(next>2 && !grid[next-1].slice(0,34).some(v=>v!=='' && v!=null)) next--;
+  for (const [k,r] of Object.entries(db.rules)) {
+    const n=normalized(r.name);
+    let row=names.get(n);
+    const oldName = n==='вино хаус(все коробки и весь адагум))' && ['t:8','t:9'].includes(k)
+      ? 'вино хаус(альма, цвайгельт, пэт)' : n==='вино безалкогольное пино гри' && k==='t:7' ? 'вино б/а' : '';
+    if(row===undefined && oldName && !keys.has(oldName) && names.has(oldName)){
+      row=names.get(oldName);
+      keys.set(oldName,k);
+    }
+    if(!n || keys.get(n)!==k || row===null || row<2) {issues.push('Неоднозначная строка '+r.name); continue;}
+    if(row===undefined) {
+      if(!Object.values(db.days).some(a=>a.values[k]!=null)) continue;
+      row=next++;
+      writes.push({row,col:0,value:r.name});
+      if(!grid[row]?.[34]) writes.push({row,col:34,value:'=SUM(D'+(row+1)+':AH'+(row+1)+')'});
+    }
+    reconcile(grid,db,row,k,r,{imports,writes,validations,issues});
+  }
+  grid.forEach((row,i)=>{
+    if(i>1 && !keys.has(normalized(row[0])) && row.slice(3,3+db.through).some(c=>c!=='' && c!=null))
+      issues.push('Нет точного совпадения в приложении, строка '+(i+1));
+  });
+  return {imports,writes,validations,issues};
+}
+
+function reconcile(grid,db,row,k,r,{imports,writes,validations,issues}) {
+    validations.push({row,limit:r.limit,daily:r.daily});
+    for(let d=1;d<=db.through;d++) {
+      const col=d+2, cell=grid[row]?.[col] ?? '', a=db.days[d];
+      if(a?.status==='draft') continue;
+      const q=numberOf(cell), app=a?.values[k];
+      const where='R'+(row+1)+'C'+(col+1);
+      if(typeof cell==='string' && cell.startsWith('=')){issues.push('Формула '+where);continue;}
+      if(app!=null) {
+        if(typeof app!=='number' || !Number.isFinite(app)) throw Error('Некорректные данные приложения');
+        if(q!==app) {
+          if(cell!=='') issues.push('Приоритет приложения '+where+' '+cell+' → '+app);
+          writes.push({row,col,value:app});
+        }
+      } else if(cell!=='') {
+        if(db.removed[d+':'+k]) {
+          writes.push({row,col,value:null});
+          issues.push('Удалено в приложении '+where);
+        } else if(q===null || q<0 || q>1000000 || !r.daily || (r.limit!=null && q>r.limit)) {
+          issues.push('Оформите в приложении '+where);
+        } else if(a?.status==='approved'||a?.empty) {
+          issues.push('Проверьте закрытый день '+where);
+        } else imports.push({k,day_no:d,q,label:r.name});
+      }
+    }
+}
+function readGrid(tab) {
+  const rows=Sheets.Spreadsheets.Values.get(BOOK,"'"+tab+"'!A1:AI",{valueRenderOption:'FORMULA'}).values || [];
+  if(rows.length<3 || rows.length>800) throw Error('Неожиданный размер листа');
+  return rows;
+}
+function applyPlan(tab, before, result, through) {
+  const sheetId=TABS[tab];
+  const store=PropertiesService.getScriptProperties(), prop='limits_'+sheetId;
+  const stamp=JSON.stringify([through,result.validations]);
+  const refresh=store.getProperty(prop)!==stamp;
+  const requests=cellChanges(sheetId,result,through,refresh,31);
+  if(!requests.length) return;
+  if(JSON.stringify(readGrid(tab))!==JSON.stringify(before)) throw Error('Лист изменился, повтор через 5 минут');
+  Sheets.Spreadsheets.batchUpdate({requests},BOOK);
+  if(refresh) store.setProperty(prop,stamp);
+}
+function cellChanges(sheetId,result,through,refresh,count) {
+  const requests=[];
+  const area=(row,col,end)=>({sheetId,startRowIndex:row,endRowIndex:row+1,startColumnIndex:col,endColumnIndex:end});
+  const touched=new Set();
+  for(const {row,col,value} of result.writes) {
+    const range=area(row,col,col+1);
+    touched.add(row);
+    if(col && col<34) requests.push({setDataValidation:{range}});
+    const cell=value===null?{}:{userEnteredValue:col===34?{formulaValue:value}:col?{numberValue:value}:{stringValue:value}};
+    requests.push({updateCells:{range,rows:[{values:[cell]}],fields:'userEnteredValue'}});
+  }
+  for(const {row,limit,daily} of result.validations) {
+    if(!refresh && !touched.has(row)) continue;
+    const hint='Оформите через приложение Bar Manager. Добавьте комментарий или прикрепите фото.';
+    const manual={condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=1=0'}]},strict:true,inputMessage:hint};
+    const rule=daily?{condition:{type:'NUMBER_BETWEEN',values:[{userEnteredValue:'0'},
+      {userEnteredValue:String(limit ?? 1000000).replace('.',',')}]},strict:true,
+      inputMessage:(limit==null?'Введите количество от 0 до 1 000 000.':'Порог '+String(limit).replace('.',',')+'. Выше порога оформите списание через приложение Bar Manager. Добавьте комментарий или прикрепите фото.')}:manual;
+    if(through) requests.push({setDataValidation:{range:area(row,3,3+through),rule}});
+    if(through<count) requests.push({setDataValidation:{range:area(row,3+through,3+count),rule:{...manual,inputMessage:'Будущая дата закрыта.'}}});
+  }
+  return requests;
+}
+function runExchange(apply) {
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(1000)) return;
+  const failures=[];
+  try {
+    const meta=Sheets.Spreadsheets.get(BOOK,{fields:'properties(title,locale),sheets(properties(title,sheetId))'});
+    if(meta.properties.locale!=='ru_RU')
+      throw Error('Проверьте месяц и локаль');
+    const now=Utilities.formatDate(new Date(),'Europe/Moscow','yyyy-MM-dd-HH');
+    const current=now.slice(0,7);
+    const props=PropertiesService.getScriptProperties();
+    const previous=shiftMonth(current,-1);
+    const catchup=props.getProperty('lastCatchup')!==now;
+    if(current==='2026-12' || (previous==='2026-12' && catchup)) for(const tab of Object.keys(TABS)) {
+      try {
+        if(!meta.sheets.some(s=>s.properties.title===tab && s.properties.sheetId===TABS[tab]))
+          throw Error('Лист заменён');
+        const grid=readGrid(tab);
+        let db=exchange(tab,[]);
+        let result=plan(tab,grid,db);
+        if(apply && result.imports.length) {
+          if(JSON.stringify(readGrid(tab))!==JSON.stringify(grid)) throw Error('Таблица изменилась');
+          db=exchange(tab,result.imports);
+          result=plan(tab,grid,db);
+          if(result.imports.length) throw Error('Не все позиции приняты');
+        }
+        if(apply) applyPlan(tab,grid,result,db.through);
+        console.log(JSON.stringify({tab,apply,imports:apply?db.imported:result.imports.length,
+          changes:result.writes.length,issues:result.issues}));
+      } catch(e) {
+        console.error(tab+' '+e.message);
+        failures.push(tab);
+      }
+    }
+    for(const month of [current,shiftMonth(current,1),previous]) {
+      if(month<'2027-01' || (month!==current && !catchup)) continue;
+      try { monthlySheet(meta,month,apply); }
+      catch(e) { console.error(month+' '+e.message); failures.push(month); }
+    }
+    if(apply && !failures.length && catchup) props.setProperty('lastCatchup',now);
+    if(failures.length) throw Error('Проверьте журнал: '+failures.join(', '));
+  } finally { lock.releaseLock(); }
+}
+function previewWriteoffs(){runExchange(false);}
+function syncWriteoffs(){runExchange(true);}
+function installWriteoffs(){
+  previewWriteoffs();
+  if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='syncWriteoffs'))
+    ScriptApp.newTrigger('syncWriteoffs').timeBased().everyMinutes(5).create();
+  syncWriteoffs();
+}
+function stopWriteoffs(){
+  for(const t of ScriptApp.getProjectTriggers()) if(t.getHandlerFunction()==='syncWriteoffs') ScriptApp.deleteTrigger(t);
+}
+
+function shiftMonth(month,offset) {
+  const [year,m]=month.split('-').map(Number);
+  return new Date(Date.UTC(year,m-1+offset,1)).toISOString().slice(0,7);
+}
+function period(month) {
+  const [year,m]=month.split('-').map(Number);
+  const names='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ');
+  return {title:names[m-1]+' '+year,sheetId:2000000+year*100+m,count:new Date(Date.UTC(year,m,0)).getUTCDate()};
+}
+function monthRows(data) {
+  const blocks={};
+  for(const [tab,db] of Object.entries(data)) {
+    blocks[tab]=Object.entries(db.rules)
+      .filter(([k,r])=>r.daily || Object.values(db.days).some(a=>a.values[k]!=null))
+      .sort((a,b)=>a[1].sort-b[1].sort || a[1].name.localeCompare(b[1].name,'ru'))
+      .map(([k,r])=>({id:tab+'|'+k,tab,k,r}));
+  }
+  return blocks;
+}
+function cellOf(v) {
+  return v==null?{}:{userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:String(v)}};
+}
+function itemLine(item,row,count) {
+  const {name,unit,limit}=item.r;
+  const values=[name,unit,limit,...Array(31).fill(null),null,item.id].map(cellOf);
+  const end=['AE','AF','AG','AH'][count-28];
+  values[34]={userEnteredValue:{formulaValue:'=SUM(D'+row+':'+end+row+')'},userEnteredFormat:{textFormat:{bold:true}}};
+  return {values};
+}
+function band(values,top) {
+  const backgroundColor=top?{red:0.14,green:0.18,blue:0.24}:{red:0.68,green:0.04,blue:0.12};
+  return {values:values.map(v=>({...cellOf(v),userEnteredFormat:{backgroundColor,
+    textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}}))};
+}
+function dimension(sheetId,startIndex,endIndex,properties,dimension='COLUMNS') {
+  return {updateDimensionProperties:{range:{sheetId,dimension,startIndex,endIndex},properties,fields:Object.keys(properties).join(',')}};
+}
+function newMonth(spec,blocks) {
+  const {sheetId,title,count}=spec;
+  const days=Array.from({length:31},(_,i)=>i<count?i+1:null);
+  const rows=[band(['Позиция','Ед.','Порог',...days,'Итого','ID'],true)];
+  for(const [tab,items] of Object.entries(blocks)) {
+    rows.push(band([tab,...Array(34).fill(null),tab+'|'],false));
+    for(const item of items) rows.push(itemLine(item,rows.length+1,count));
+  }
+  const requests=[
+    {addSheet:{properties:{sheetId,title,gridProperties:{rowCount:rows.length+10,columnCount:36,frozenRowCount:1,frozenColumnCount:3}}}},
+    {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows,fields:'userEnteredValue,userEnteredFormat'}},
+    dimension(sheetId,0,1,{pixelSize:360}),dimension(sheetId,1,34,{pixelSize:62}),
+    dimension(sheetId,35,36,{hiddenByUser:true}),
+    {addConditionalFormatRule:{index:0,rule:{ranges:[{sheetId,startRowIndex:1,startColumnIndex:3,endColumnIndex:3+count}],
+      booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND(ISNUMBER($C2);D2>$C2)'}]},
+        format:{backgroundColor:{red:1,green:0.82,blue:0.74}}}}}}
+  ];
+  if(count<31) requests.push(dimension(sheetId,3+count,34,{hiddenByUser:true}));
+  // Closed until the first successful date check, including the first day of a month.
+  requests.push({setDataValidation:{range:{sheetId,startRowIndex:1,startColumnIndex:3,endColumnIndex:34},
+    rule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=1=0'}]},strict:true,inputMessage:'Будущая дата закрыта.'}}});
+  return requests;
+}
+function monthlyPlan(spec,grid,data,blocks) {
+  const {count,sheetId}=spec;
+  if(grid[0]?.[35]!=='ID'||!Array.from({length:count},(_,i)=>grid[0][3+i]===i+1).every(Boolean))
+    throw Error('Проверьте шапку '+spec.title);
+  const known=new Map(), ends={}, structural=[], imports={}, result={writes:[],validations:[],issues:[]};
+  let tab='';
+  for(let row=1;row<grid.length;row++) {
+    const id=grid[row][35];
+    if(!id || known.has(id)) throw Error('Проверьте ID строки '+(row+1));
+    known.set(id,row);
+    if(id.endsWith('|')) {
+      tab=id.slice(0,-1);
+      if(!Object.hasOwnProperty.call(blocks,tab)||grid[row][0]!==tab) throw Error('Проверьте ресторан');
+    } else if(!tab||!id.startsWith(tab+'|')) throw Error('Проверьте порядок строк');
+    ends[tab]=row+1;
+  }
+  const active=new Set();
+  for(const [name,items] of Object.entries(blocks)) {
+    if(!ends[name]) throw Error('Нет раздела '+name);
+    imports[name]=[];
+    const missing=[];
+    for(const item of items) {
+      const row=known.get(item.id);
+      if(row===undefined) {missing.push(item);continue;}
+      active.add(item.id);
+      const r=item.r, labels=[r.name,r.unit||'',r.limit??''];
+      if(labels.some((v,i)=>(grid[row][i]??'')!==v)) {
+        structural.push({updateCells:{start:{sheetId,rowIndex:row,columnIndex:0},rows:[{values:labels.map(cellOf)}],fields:'userEnteredValue'}});
+        if(grid[row][0]==='Скрыто') structural.push(dimension(sheetId,row,row+1,{hiddenByUser:false},'ROWS'));
+        continue;
+      }
+      reconcile(grid,data[name],row,item.k,r,{...result,imports:imports[name]});
+    }
+    if(missing.length) {
+      const startIndex=ends[name];
+      // One insertion per pass avoids shifting indices of other restaurants.
+      return {structural:[{insertDimension:{range:{sheetId,dimension:'ROWS',startIndex,endIndex:startIndex+missing.length},inheritFromBefore:true}},
+        {updateCells:{start:{sheetId,rowIndex:startIndex,columnIndex:0},
+          rows:missing.map((item,i)=>itemLine(item,startIndex+i+1,count)),fields:'userEnteredValue,userEnteredFormat'}}]};
+    }
+  }
+  for(const [id,row] of known) {
+    if(id.endsWith('|')||active.has(id)||grid[row][0]==='Скрыто') continue;
+    structural.push({updateCells:{start:{sheetId,rowIndex:row,columnIndex:0},rows:[{values:['Скрыто',null,null].map(cellOf)}],fields:'userEnteredValue'}},
+      dimension(sheetId,row,row+1,{hiddenByUser:true},'ROWS'));
+  }
+  return {structural,imports,result};
+}
+
+function monthlySheet(meta,month,apply) {
+  const spec=period(month), {sheetId,title,count}=spec;
+  const found=meta.sheets.find(s=>s.properties.title===title||s.properties.sheetId===sheetId);
+  if(found && (found.properties.title!==title||found.properties.sheetId!==sheetId)) throw Error('Лист заменён');
+  const data={};
+  for(const tab of Object.keys(TABS)) data[tab]=exchange(tab,[],month);
+  const through=Object.values(data)[0].through;
+  if(Object.values(data).some(db=>db.through!==through)) throw Error('Смена даты');
+  const blocks=monthRows(data);
+  const read=()=>Sheets.Spreadsheets.Values.get(BOOK,"'"+title+"'!A1:AJ",{valueRenderOption:'FORMULA'}).values||[];
+  const props=PropertiesService.getScriptProperties(), prop='calendar_'+month;
+  if(!found) {
+    console.log('Новый лист '+title);
+    if(!apply) return;
+    Sheets.Spreadsheets.batchUpdate({requests:newMonth(spec,blocks)},BOOK);
+    props.deleteProperty(prop);
+    if(!through) return;
+  }
+  for(let pass=0;pass<12;pass++) {
+    const grid=read();
+    const check=()=>{if(JSON.stringify(read())!==JSON.stringify(grid)) throw Error('Таблица изменилась');};
+    const {structural,imports,result}=monthlyPlan(spec,grid,data,blocks);
+    if(structural.length) {
+      if(!apply) {console.log(title+' обновление строк');return;}
+      check();
+      Sheets.Spreadsheets.batchUpdate({requests:structural},BOOK);
+      props.deleteProperty(prop);
+      continue;
+    }
+    const incoming=Object.entries(imports).filter(([,rows])=>rows.length);
+    console.log(JSON.stringify({title,apply,changes:result.writes.length,issues:result.issues,imports:incoming.map(([tab,rows])=>[tab,rows.length])}));
+    if(!apply) return;
+    if(incoming.length) {
+      if(pass>8) throw Error('Не все позиции приняты');
+      check();
+      for(const [tab,rows] of incoming) data[tab]=exchange(tab,rows,month);
+      continue;
+    }
+    const stamp=JSON.stringify([through,result.validations.map(v=>[v.row,v.limit,v.daily])]);
+    const refresh=props.getProperty(prop)!==stamp;
+    const requests=cellChanges(sheetId,result,through,refresh,count);
+    if(requests.length) {
+      check();
+      Sheets.Spreadsheets.batchUpdate({requests},BOOK);
+      if(refresh && stamp.length<8500) props.setProperty(prop,stamp);
+    }
+    return;
+  }
+  throw Error('Повторите синхронизацию');
+}
