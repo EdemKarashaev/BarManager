@@ -106,6 +106,12 @@ export default function LabelsScreen() {
 
   const [normLinks, setNormLinks] = useState<Record<number, number>>({});
   const [linkError, setLinkError] = useState('');
+  const [linkSettings, setLinkSettings] = useState(false);
+  const [linkSearch, setLinkSearch] = useState('');
+  const [linkNormSearch, setLinkNormSearch] = useState('');
+  const [linkSelected, setLinkSelected] = useState<number[]>([]);
+  const [linkOnlyMissing, setLinkOnlyMissing] = useState(false);
+  const [linkSaving, setLinkSaving] = useState(false);
   const [normId, setNormId] = useState<number | null>(null);
   const [normQuery, setNormQuery] = useState('');
   const [normOpen, setNormOpen] = useState(false);
@@ -575,6 +581,47 @@ export default function LabelsScreen() {
           Создание этикеток · 58 × {labelHeight} мм
         </Text>
 
+        {admin && !loading && !error && (
+          <View style={panel}>
+            {chip('Настройки маркировки · Привязка норм хранения', linkSettings, () => setLinkSettings(v => !v))}
+            {linkSettings && <>
+              <Text style={heading}>Привязка норм хранения</Text>
+              <Text style={{ color: colors.text }}>Сопоставлено: {recipes.filter(r => normLinks[r.id]).length} из {recipes.length}</Text>
+              <TextInput value={linkSearch} onChangeText={setLinkSearch} placeholder="Поиск ТТК" placeholderTextColor={colors.muted} style={{ color: colors.text, padding: 10, borderWidth: 1, borderColor: colors.muted }} />
+              {chip('Только без привязки', linkOnlyMissing, () => setLinkOnlyMissing(v => !v))}
+              {recipes.filter(r => (!linkOnlyMissing || !normLinks[r.id]) && (r.name || '').toLowerCase().includes(linkSearch.toLowerCase())).map(r => (
+                <View key={r.id} style={{ gap: 4 }}>
+                  {chip((linkSelected.includes(r.id) ? '☑ ' : '☐ ') + (r.name || 'Без названия'), linkSelected.includes(r.id), () => setLinkSelected(prev => prev.includes(r.id) ? prev.filter(id => id !== r.id) : [...prev, r.id]))}
+                  <Text style={{ color: colors.muted }}>{norms.find(n => n.id === normLinks[r.id])?.product_name || 'Не привязана'}</Text>
+                </View>
+              ))}
+              <Text style={heading}>Выбрано ТТК: {linkSelected.length}</Text>
+              {chip('Снять выбор', false, () => setLinkSelected([]))}
+              <TextInput value={linkNormSearch} onChangeText={setLinkNormSearch} placeholder="Поиск нормы хранения" placeholderTextColor={colors.muted} style={{ color: colors.text, padding: 10, borderWidth: 1, borderColor: colors.muted }} />
+              {visibleNorms.filter(n => (n.product_name || '').toLowerCase().includes(linkNormSearch.toLowerCase())).map(n => (
+                <View key={n.id}>
+                  {chip(n.product_name || 'Без названия', false, () => {
+                    if (linkSaving || !linkSelected.length) return;
+                    setLinkSaving(true);
+                    setLinkError('');
+                    void (async () => {
+                      try {
+                        const { error } = await supabase.from('recipe_label_storage_links').upsert(linkSelected.map(id => ({ recipe_id: id, norm_id: n.id })));
+                        if (error) throw error;
+                        setNormLinks(prev => ({ ...prev, ...Object.fromEntries(linkSelected.map(id => [id, n.id])) }));
+                        setLinkSelected([]);
+                      } catch (e) { setLinkError(e instanceof Error ? e.message : 'Не удалось сохранить привязку'); }
+                      finally { setLinkSaving(false); }
+                    })();
+                  })}
+                  <Text style={{ color: colors.muted }}>{n.temperature} · {n.shelf_life} · {n.storage_conditions}</Text>
+                </View>
+              ))}
+              {!!linkError && <Text style={{ color: colors.error }}>{linkError}</Text>}
+              {linkSaving && <ActivityIndicator />}
+            </>}
+          </View>
+        )}
         {!loading && !error && (
           <View style={panel}>
             <Text style={heading}>Где печатаем</Text>
@@ -942,17 +989,6 @@ export default function LabelsScreen() {
                 ))}
               </>}
 
-              {!!linkError && <Text style={{ color: colors.error }}>{linkError}</Text>}
-              {canAddNorm && norm && recipe && chip(normLinks[recipe.id] === norm.id ? 'Норма привязана к ТТК' : 'Привязать норму к ТТК', normLinks[recipe.id] === norm.id, () => {
-                const recipeId = recipe.id;
-                const selectedNorm = norm.id;
-                setLinkError('');
-                void (async () => {
-                  const { error } = await supabase.from('recipe_label_storage_links').upsert({ recipe_id: recipeId, norm_id: selectedNorm });
-                  if (error) setLinkError(error.message);
-                  else setNormLinks(prev => ({ ...prev, [recipeId]: selectedNorm }));
-                })();
-              })}
               {norm && <>
                 <Text style={{ color: colors.text }}>
                   Температура: {norm.temperature || '—'}
