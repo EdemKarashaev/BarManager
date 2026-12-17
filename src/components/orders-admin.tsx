@@ -494,12 +494,56 @@ export function OrdersAdmin({
       { id: r.supplierId, name: r.supplier },
     ] as const),
   ).values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const [addresses, setAddresses] = useState<OrderContext["locations"]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const changes = addresses.flatMap(({ id, address }) => {
+    const next = drafts[id]?.trim();
+    return next === undefined || next === (address ?? "")
+      ? [] : [{ id, previous: address ?? "", address: next }];
+  });
+
+  async function selectTab(next: string) {
+    if (busy || next === tab) return;
+    setMessage("");
+    setError("");
+    if (next === "addresses") {
+      setBusy(true);
+      try {
+        setAddresses((await ordersRpc<OrderContext>("bm_orders_context")).locations);
+        setDrafts({});
+      } catch (e) {
+        setError(orderError(e));
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    setTab(next);
+  }
+
+  async function saveAddresses() {
+    if (busy || !changes.length) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const updated = await ordersRpc<OrderContext>("bm_save_order_addresses", { p_changes: changes });
+      setAddresses(updated.locations);
+      setDrafts({});
+      setMessage("Адреса сохранены.");
+    } catch (e) {
+      setError(orderError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function downloadAll() {
     if (loading || busy || exporting) return;
     setExporting(true);
     setError("");
     try {
-      await exportAllSuppliersZip(exportRows, context.locations, orderLabel);
+      await exportAllSuppliersZip(exportRows, (await ordersRpc<OrderContext>('bm_orders_context')).locations, orderLabel);
     } catch (e) {
       setError("Не удалось выгрузить заказы: " + orderError(e));
     } finally {
@@ -516,7 +560,7 @@ export function OrdersAdmin({
           ? r.supplierId === null && r.supplier === name
           : r.supplierId === id,
       );
-      await exportSupplierExcel(supplierRows, context.locations, name, orderLabel);
+      await exportSupplierExcel(supplierRows, (await ordersRpc<OrderContext>('bm_orders_context')).locations, name, orderLabel);
     } catch (e) {
       setError("Не удалось выгрузить поставщика: " + orderError(e));
     } finally {
@@ -718,8 +762,9 @@ export function OrdersAdmin({
         options={[
           { id: "orders", name: "Заказы и сводка" },
           { id: "catalog", name: "Цены и минимумы" },
+          { id: "addresses", name: "Привязка адресов" },
         ]}
-        onChange={setTab}
+        onChange={selectTab}
         disabled={busy}
       />
       {!!error && (
@@ -927,8 +972,9 @@ export function OrdersAdmin({
         options={[
           { id: "orders", name: "Заказы и сводка" },
           { id: "catalog", name: "Цены и минимумы" },
+          { id: "addresses", name: "Привязка адресов" },
         ]}
-        onChange={setTab}
+        onChange={selectTab}
         disabled={busy}
       />
       {!!error && (
@@ -937,7 +983,30 @@ export function OrdersAdmin({
         </Text>
       )}
       {!!message && <Text style={os.success}>{message}</Text>}
-      {tab === "orders" ? (
+      {tab === "addresses" ? (
+        <View style={os.card}>
+          <Text style={os.title}>Адреса ресторанов</Text>
+          <Text style={os.muted}>Адрес появится в скобках рядом с названием ресторана в Excel. Чтобы убрать адрес, очистите поле.</Text>
+          {addresses.map(l => (
+            <View key={l.id} style={{ gap: 5 }}>
+              <Text style={os.text}>{l.name}</Text>
+              <TextInput
+                accessibilityLabel={"Адрес ресторана " + l.name}
+                style={os.input}
+                maxLength={200}
+                editable={!busy}
+                value={drafts[l.id] ?? l.address ?? ""}
+                onChangeText={value => {
+                  setMessage("");
+                  setDrafts(prev => ({ ...prev, [l.id]: value }));
+                }}
+              />
+            </View>
+          ))}
+          <OButton title={busy ? "Сохраняем…" : "Сохранить адреса"}
+            disabled={busy || !changes.length} onPress={() => void saveAddresses()} />
+        </View>
+      ) : tab === "orders" ? (
         <>
           <Text style={os.title}>Сводный заказ</Text>
           <Text style={os.muted}>
