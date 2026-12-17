@@ -104,6 +104,8 @@ export default function LabelsScreen() {
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<LabelDraft | null>(null);
 
+  const [normLinks, setNormLinks] = useState<Record<number, number>>({});
+  const [linkError, setLinkError] = useState('');
   const [normId, setNormId] = useState<number | null>(null);
   const [normQuery, setNormQuery] = useState('');
   const [normOpen, setNormOpen] = useState(false);
@@ -235,6 +237,7 @@ export default function LabelsScreen() {
       fetchRecipes(controller.signal),
       fetchStorageNorms(supabase, controller.signal),
       fetchPrintContext(),
+      supabase.from('recipe_label_storage_links').select('recipe_id,norm_id'),
       supabase
         .from('label_hidden_sections')
         .select('section_name')
@@ -243,8 +246,10 @@ export default function LabelsScreen() {
         .from('label_hidden_storage_norms')
         .select('norm_id')
         .abortSignal(controller.signal),
-    ]).then(([all, storage, ctx, visibility, normVisibility]) => {
+    ]).then(([all, storage, ctx, links, visibility, normVisibility]) => {
       if (!alive) return;
+      if (links.error) throw links.error;
+      setNormLinks(Object.fromEntries((links.data ?? []).map(row => [row.recipe_id, row.norm_id])));
       if (visibility.error) throw visibility.error;
       if (normVisibility.error) throw normVisibility.error;
 
@@ -426,11 +431,15 @@ export default function LabelsScreen() {
     setDraft(createLabelDraft(r, r.variants[0]));
     setMadeFields(manufacturedDateFields(new Date()));
     resetNorm();
+    const linked = normLinks[r.id];
+    if (visibleNorms.some(n => n.id === linked)) setNormId(linked);
   }
 
   function updateDraft(next: LabelDraft) {
     setDraft(next);
     resetNorm();
+    const linked = normLinks[next.recipeId];
+    if (visibleNorms.some(n => n.id === linked)) setNormId(linked);
   }
 
   const validation = !draft || !variant
@@ -933,6 +942,17 @@ export default function LabelsScreen() {
                 ))}
               </>}
 
+              {!!linkError && <Text style={{ color: colors.error }}>{linkError}</Text>}
+              {canAddNorm && norm && recipe && chip(normLinks[recipe.id] === norm.id ? 'Норма привязана к ТТК' : 'Привязать норму к ТТК', normLinks[recipe.id] === norm.id, () => {
+                const recipeId = recipe.id;
+                const selectedNorm = norm.id;
+                setLinkError('');
+                void (async () => {
+                  const { error } = await supabase.from('recipe_label_storage_links').upsert({ recipe_id: recipeId, norm_id: selectedNorm });
+                  if (error) setLinkError(error.message);
+                  else setNormLinks(prev => ({ ...prev, [recipeId]: selectedNorm }));
+                })();
+              })}
               {norm && <>
                 <Text style={{ color: colors.text }}>
                   Температура: {norm.temperature || '—'}
