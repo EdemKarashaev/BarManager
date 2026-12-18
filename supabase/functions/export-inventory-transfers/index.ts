@@ -26,15 +26,16 @@ type TransferItem = {
 
 Deno.serve(async (request) => {
   const headers = { 'Cache-Control': 'no-store' };
-  const secret = Deno.env.get('TRANSFER_SHEETS_TOKEN');
+  const receipt = request.method === 'POST';
+  const secret = Deno.env.get(receipt ? 'TRANSFER_SHEETS_RECEIPT_TOKEN' : 'TRANSFER_SHEETS_TOKEN');
   const start = Deno.env.get('TRANSFER_SHEETS_START_AT');
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-  if (request.method !== 'GET') {
-    return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
+  if (request.method !== 'GET' && !receipt) {
+    return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
   }
-  if (!secret || !start || !url || !serviceKey || !Number.isFinite(Date.parse(start))) {
+  if (!secret || !url || !serviceKey || (!receipt && (!start || !Number.isFinite(Date.parse(start))))) {
     return new Response(null, { status: 503, headers });
   }
 
@@ -45,9 +46,41 @@ Deno.serve(async (request) => {
     return new Response(null, { status: 401, headers });
   }
 
+  if (receipt) {
+    let items;
+    try {
+      items = await request.json();
+    } catch {
+      return new Response(null, { status: 400, headers });
+    }
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+    if (!Array.isArray(items) || items.length > 500 || items.some(item =>
+      !item || typeof item.item_id !== 'string' || !uuid.test(item.item_id) ||
+      !Number.isFinite(item.sent_quantity) || item.sent_quantity <= 0 ||
+      !Number.isFinite(item.received_quantity) || item.received_quantity < 0 || item.received_quantity > 99999999999
+    )) return new Response(null, { status: 400, headers });
+
+    try {
+      const result = await fetch(new URL('/rest/v1/rpc/confirm_sheet_inventory_receipts', url), {
+        method: 'POST',
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_items: items.map(({ item_id, sent_quantity, received_quantity }) => ({ item_id, sent_quantity, received_quantity })) }),
+      });
+      if (!result.ok) throw new Error(`PostgREST returned ${result.status}`);
+      return Response.json({ confirmed: await result.json() }, { headers });
+    } catch (error) {
+      console.error('Sheet receipt failed:', error);
+      return new Response(null, { status: 502, headers });
+    }
+  }
+
   const query = new URL('/rest/v1/inventory_transfer_items', url);
   query.searchParams.set('select', batchColumns);
-  query.searchParams.set('transfer.sent_at', `gte.${new Date(start).toISOString()}`);
+  query.searchParams.set('transfer.sent_at', `gte.${new Date(start!).toISOString()}`);
   query.searchParams.set('transfer.status', 'neq.draft');
   query.searchParams.set('order', 'id.asc');
   query.searchParams.set('limit', String(pageSize));

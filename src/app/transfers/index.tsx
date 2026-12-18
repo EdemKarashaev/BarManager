@@ -371,6 +371,19 @@ export default function TransfersScreen() {
                   </Text>
                 </View>
 
+                {((tab === 'incoming' && transfer.status === 'pending_receipt' &&
+                  myLocations.includes(transfer.to_location_id)) ||
+                  (tab === 'outgoing' && transfer.status === 'pending_sender' && transfer.created_by === userId)) && (
+                  <Pressable
+                    style={styles.sendButton}
+                    onPress={() => router.push({ pathname: '/transfers/[id]', params: { id: transfer.id } })}
+                  >
+                    <Text style={styles.buttonText}>
+                      {transfer.status === 'pending_sender' ? 'Согласовать количество' : 'Открыть приёмку'}
+                    </Text>
+                  </Pressable>
+                )}
+
                 {transfer.status === 'draft' &&
                   transfer.created_by === userId && (
                     <Pressable
