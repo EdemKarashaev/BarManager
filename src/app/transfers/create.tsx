@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -65,6 +66,7 @@ export default function CreateTransferScreen() {
 
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -183,6 +185,7 @@ export default function CreateTransferScreen() {
     if (!canContinue || cart.length === 0 || sending) return;
 
     setSending(true);
+    setSendError('');
     let draftId: string | null = null;
 
     try {
@@ -223,6 +226,11 @@ export default function CreateTransferScreen() {
 
       if (sent.error) throw sent.error;
 
+      if (Platform.OS === 'web') {
+        router.replace('/transfers');
+        return;
+      }
+
       Alert.alert(
         'Перемещение отправлено',
         `Документ отправлен в ресторан «${restaurant?.name}».`,
@@ -232,12 +240,15 @@ export default function CreateTransferScreen() {
       const cause = e as { message?: string; details?: string; hint?: string };
       const message = cause?.message || cause?.details || cause?.hint || 'Не удалось отправить перемещение';
 
-      Alert.alert(
-        'Не удалось завершить отправку',
-        draftId
-          ? `В базе мог сохраниться черновик ${draftId}. Не отправляйте документ повторно, пока не проверим его.\n\n${message}`
-          : message
-      );
+      const errorMessage = draftId
+        ? `В базе мог сохраниться черновик ${draftId}. Проверьте его перед повторной отправкой.\n\n${message}`
+        : message;
+
+      if (Platform.OS === 'web') {
+        setSendError(errorMessage);
+      } else {
+        Alert.alert('Не удалось завершить отправку', errorMessage);
+      }
     } finally {
       setSending(false);
     }
@@ -246,9 +257,16 @@ export default function CreateTransferScreen() {
   function confirmSend() {
     if (!canContinue || cart.length === 0 || sending) return;
 
+    const message = `Откуда: ${isAdmin ? fromRestaurant?.name : 'Мой ресторан'}\nКуда: ${restaurant?.name}\nПозиций: ${cart.length}`;
+
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void sendTransfer();
+      return;
+    }
+
     Alert.alert(
       'Подтвердить отправку?',
-      `Откуда: ${isAdmin ? fromRestaurant?.name : 'Мой ресторан'}\nКуда: ${restaurant?.name}\nПозиций: ${cart.length}`,
+      message,
       [
         { text: 'Отмена', style: 'cancel' },
         { text: 'Отправить', onPress: () => void sendTransfer() },
@@ -484,11 +502,12 @@ export default function CreateTransferScreen() {
             />
           </ScrollView>
 
+          {sendError ? <Text accessibilityRole="alert" style={styles.error}>{sendError}</Text> : null}
           <Pressable
-            disabled={cart.length === 0 || sending}
+            disabled={!canContinue || cart.length === 0 || sending}
             style={[
               styles.button,
-              (cart.length === 0 || sending) && styles.disabled,
+              (!canContinue || cart.length === 0 || sending) && styles.disabled,
             ]}
             onPress={confirmSend}
           >
