@@ -56,16 +56,43 @@ function syncInventoryTransfers() {
     const sheet = spreadsheet.getSheets().find(tab => tab.getSheetId() === TRANSFER_SHEET_ID);
     if (!sheet) throw new Error('Не найдена вкладка «Из Bar Manager».');
 
-    const rowCount = Math.max(rows.length, sheet.getLastRow() - 1);
+    const existingCount = sheet.getLastRow() - 1;
+    const existingRange = existingCount > 0 ? sheet.getRange(2, 1, existingCount, TRANSFER_COLUMNS) : null;
+    const existingValues = existingRange ? existingRange.getValues() : [];
+    const existingFormulas = existingRange ? existingRange.getFormulas() : [];
+    const preserved = new Set();
+    const transferId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+    existingValues.forEach((values, index) => {
+      const hasFormula = existingFormulas[index].some(Boolean);
+      const hasValues = values.some(value => value !== '');
+      const managed = transferId.test(String(values[TRANSFER_COLUMNS - 1]));
+      if (hasFormula || (hasValues && !managed)) preserved.add(index);
+    });
+
+    const rowCount = Math.max(rows.length + preserved.size, existingCount);
     if (!rowCount) return;
 
     // Insert within the existing status-format range so Google Sheets extends it.
     if (sheet.getMaxRows() < rowCount + 2) {
       sheet.insertRowsBefore(sheet.getMaxRows(), rowCount + 2 - sheet.getMaxRows());
     }
-    while (rows.length < rowCount) rows.push(Array(TRANSFER_COLUMNS).fill(''));
 
-    sheet.getRange(2, 1, rowCount, TRANSFER_COLUMNS).setValues(rows);
+    let sourceIndex = 0;
+    let start = 0;
+    while (start < rowCount) {
+      if (preserved.has(start)) {
+        start++;
+        continue;
+      }
+
+      const block = [];
+      while (start + block.length < rowCount && !preserved.has(start + block.length)) {
+        block.push(rows[sourceIndex++] ?? Array(TRANSFER_COLUMNS).fill(''));
+      }
+      sheet.getRange(start + 2, 1, block.length, TRANSFER_COLUMNS).setValues(block);
+      start += block.length;
+    }
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
