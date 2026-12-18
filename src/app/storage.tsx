@@ -1,4 +1,4 @@
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -9,12 +9,12 @@ import { fetchStorageNorms, storageError } from '@/lib/storage-api';
 import { useAuth } from '@/providers/auth';
 import { usePermissions } from '@/lib/permissions';
 import { StorageEditor } from '@/components/storage-editor';
-const makeThemeC = (bmMode: ThemeMode) => ({ bg:(bmMode === 'light' ? '#FFFFFF' : '#080809'), panel:(bmMode === 'light' ? '#F5F5F5' : '#171719'), border:(bmMode === 'light' ? '#DDDDDD' : '#36363B'), text:(bmMode === 'light' ? '#111111' : '#F5F3F0'), muted:(bmMode === 'light' ? '#666666' : '#ADAAB4'), accent:(bmMode === 'light' ? '#B00020' : '#F0444B') });
-const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light') };
-const getThemeC = (mode: ThemeMode) => themeCacheC[mode];
+const makeThemeC = (bmMode: Appearance) => ({ bg:(bmMode === 'winter' ? palettes.winter.background : bmMode === 'light' ? '#FFFFFF' : '#080809'), panel:(bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : '#171719'), border:(bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : '#36363B'), text:(bmMode === 'light' ? '#111111' : '#F5F3F0'), muted:(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : '#ADAAB4'), accent:(bmMode === 'light' ? '#B00020' : '#F0444B') });
+const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light'), winter: makeThemeC('winter') };
+const getThemeC = (mode: Appearance) => themeCacheC[mode];
 
 export default function StorageScreen() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
   const s = getThemes(bmMode);
 
@@ -168,7 +168,7 @@ function StorageCard({item,index}:{
     </View>
   );
 }
-const makeThemes=(bmMode: ThemeMode) => StyleSheet.create({
+const makeThemes=(bmMode: Appearance) => StyleSheet.create({
   tableHeader:{
     flexDirection:'row',
     alignItems:'center',
@@ -222,8 +222,8 @@ const makeThemes=(bmMode: ThemeMode) => StyleSheet.create({
     borderTopColor:bmMode==='light'?'#DDDDDD':'#36363B',
   },
 
-  screen:{flex:1,backgroundColor:getThemeC(bmMode).bg},center:{padding:30,alignItems:'center',justifyContent:'center',gap:16},bar:{paddingHorizontal:12,paddingVertical:2,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},touch:{paddingVertical:8,paddingHorizontal:8},buttonText:{color:getThemeC(bmMode).text,fontSize:14,fontWeight:'600'},eyebrow:{color:getThemeC(bmMode).muted,fontSize:11,letterSpacing:0.7},heading:{paddingHorizontal:12,paddingTop:2,paddingBottom:10,gap:3},title:{color:getThemeC(bmMode).text,fontSize:23,fontWeight:'700'},muted:{color:getThemeC(bmMode).muted,fontSize:12,lineHeight:19},search:{marginHorizontal:12,flexDirection:'row',alignItems:'center',backgroundColor:getThemeC(bmMode).panel,borderRadius:12,borderWidth:1,borderColor:getThemeC(bmMode).border},input:{flex:1,color:getThemeC(bmMode).text,padding:9,minHeight:40,fontSize:13},groups:{paddingHorizontal:12,paddingTop:8,gap:5},chip:{paddingHorizontal:10,paddingVertical:7,borderRadius:10,borderWidth:1,borderColor:getThemeC(bmMode).border,backgroundColor:getThemeC(bmMode).panel},selected:{backgroundColor:(bmMode === 'light' ? '#F5F5F5' : '#413035'),borderColor:(bmMode === 'light' ? '#D99BA1' : '#C45C63')},tools:{paddingLeft:12,paddingRight:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'},link:{color:getThemeC(bmMode).accent,fontSize:13,fontWeight:'600'},list:{paddingHorizontal:8,paddingTop:0,paddingBottom:16},card:{backgroundColor:getThemeC(bmMode).panel,borderRadius:14,padding:18,gap:10,borderWidth:1,borderColor:getThemeC(bmMode).border},product:{fontSize:13,lineHeight:17,color:getThemeC(bmMode).text,fontWeight:'600'},body:{color:getThemeC(bmMode).text,fontSize:12,lineHeight:17},metrics:{flexDirection:'row',flexWrap:'wrap',gap:12,marginVertical:4},metric:{flexGrow:1,flexBasis:130,padding:12,backgroundColor:(bmMode === 'light' ? '#F5F5F5' : '#2D2D33'),borderRadius:10,gap:7},label:{color:getThemeC(bmMode).muted,fontSize:10,letterSpacing:0.8,marginTop:3},value:{color:getThemeC(bmMode).accent,fontSize:12,lineHeight:17,fontWeight:'600'},message:{margin:20,gap:12},
+  screen:{flex:1,backgroundColor:getThemeC(bmMode).bg},center:{padding:30,alignItems:'center',justifyContent:'center',gap:16},bar:{paddingHorizontal:12,paddingVertical:2,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},touch:{paddingVertical:8,paddingHorizontal:8},buttonText:{color:getThemeC(bmMode).text,fontSize:14,fontWeight:'600'},eyebrow:{color:getThemeC(bmMode).muted,fontSize:11,letterSpacing:0.7},heading:{paddingHorizontal:12,paddingTop:2,paddingBottom:10,gap:3},title:{color:getThemeC(bmMode).text,fontSize:23,fontWeight:'700'},muted:{color:getThemeC(bmMode).muted,fontSize:12,lineHeight:19},search:{marginHorizontal:12,flexDirection:'row',alignItems:'center',backgroundColor:getThemeC(bmMode).panel,borderRadius:12,borderWidth:1,borderColor:getThemeC(bmMode).border},input:{flex:1,color:getThemeC(bmMode).text,padding:9,minHeight:40,fontSize:13},groups:{paddingHorizontal:12,paddingTop:8,gap:5},chip:{paddingHorizontal:10,paddingVertical:7,borderRadius:10,borderWidth:1,borderColor:getThemeC(bmMode).border,backgroundColor:getThemeC(bmMode).panel},selected:{backgroundColor:(bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#413035'),borderColor:(bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#D99BA1' : '#C45C63')},tools:{paddingLeft:12,paddingRight:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'},link:{color:getThemeC(bmMode).accent,fontSize:13,fontWeight:'600'},list:{paddingHorizontal:8,paddingTop:0,paddingBottom:16},card:{backgroundColor:getThemeC(bmMode).panel,borderRadius:14,padding:18,gap:10,borderWidth:1,borderColor:getThemeC(bmMode).border},product:{fontSize:13,lineHeight:17,color:getThemeC(bmMode).text,fontWeight:'600'},body:{color:getThemeC(bmMode).text,fontSize:12,lineHeight:17},metrics:{flexDirection:'row',flexWrap:'wrap',gap:12,marginVertical:4},metric:{flexGrow:1,flexBasis:130,padding:12,backgroundColor:(bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#2D2D33'),borderRadius:10,gap:7},label:{color:getThemeC(bmMode).muted,fontSize:10,letterSpacing:0.8,marginTop:3},value:{color:getThemeC(bmMode).accent,fontSize:12,lineHeight:17,fontWeight:'600'},message:{margin:20,gap:12},
 });
-const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light') };
-const getThemes = (mode: ThemeMode) => themeCaches[mode];
+const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light'), winter: makeThemes('winter') };
+const getThemes = (mode: Appearance) => themeCaches[mode];
 

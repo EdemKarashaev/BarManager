@@ -1,5 +1,5 @@
 import { RegistrationModal } from '@/components/registration-modal';
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -18,8 +18,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { supabase } from '../lib/supabase';
 
-const makeThemeC = (bmMode: ThemeMode) => ({
-  bg: bmMode === 'light' ? '#FFFFFF' : '#1a1415',
+const makeThemeC = (bmMode: Appearance) => ({
+  bg: bmMode === 'winter' ? palettes.winter.background : bmMode === 'light' ? '#FFFFFF' : '#1a1415',
   paper: '#f7f2f2',
   field: '#e4e0e0',
   ink: '#111111',
@@ -28,13 +28,13 @@ const makeThemeC = (bmMode: ThemeMode) => ({
   foreground: bmMode === 'light' ? '#111111' : '#FFFFFF',
   divider: bmMode === 'light' ? '#D8D8D8' : '#FFFFFF',
 });
-const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light') };
-const getThemeC = (mode: ThemeMode) => themeCacheC[mode];
+const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light'), winter: makeThemeC('winter') };
+const getThemeC = (mode: Appearance) => themeCacheC[mode];
 
 
 // Иконка почты
 const MailIcon = () => {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
 return ((
   <Svg width={28} height={28} viewBox="0 0 24 24">
@@ -59,7 +59,7 @@ return ((
 
 // Иконка пароля
 const KeyIcon = () => {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
 
   return (
@@ -88,7 +88,7 @@ const KeyIcon = () => {
 
 // Иконка показа пароля
 const EyeIcon = ({ crossed }: { crossed: boolean }) => {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
 return ((
   <Svg width={28} height={28} viewBox="0 0 24 24">
@@ -110,7 +110,7 @@ return ((
 
 // QR-иконка
 const QrIcon = () => {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
 return ((
   <Svg width={28} height={28} viewBox="0 0 24 24">
@@ -123,7 +123,7 @@ return ((
 
 // Логотип
 const LogoMark = () => {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
 return ((
   <Svg width={36} height={28} viewBox="0 0 40 32">
@@ -149,7 +149,7 @@ return ((
 )); };
 
 export default function Index() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
   const s = getThemes(bmMode);
   const { width } = useWindowDimensions();
@@ -300,7 +300,7 @@ export default function Index() {
                   setLoginError('');
                 }}
                 placeholder="Email"
-                placeholderTextColor={(bmMode === 'light' ? '#666666' : "#777777")}
+                placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#777777")}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoComplete="email"
@@ -322,7 +322,7 @@ export default function Index() {
                   setLoginError('');
                 }}
                 placeholder="Пароль"
-                placeholderTextColor={(bmMode === 'light' ? '#666666' : "#777777")}
+                placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#777777")}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoComplete="password"
@@ -431,7 +431,7 @@ export default function Index() {
   );
 }
 
-const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
+const makeThemes = (bmMode: Appearance) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: getThemeC(bmMode).bg,
@@ -565,8 +565,8 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: bmMode === 'light' ? '#E8B4B4' : '#794044',
-    backgroundColor: bmMode === 'light' ? '#FDEBEC' : '#402023',
+    borderColor: bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#E8B4B4' : '#794044',
+    backgroundColor: bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#FDEBEC' : '#402023',
   },
 
   loginErrorIcon: {
@@ -645,5 +645,5 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
     color: getThemeC(bmMode).red,
   },
 });
-const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light') };
-const getThemes = (mode: ThemeMode) => themeCaches[mode];
+const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light'), winter: makeThemes('winter') };
+const getThemes = (mode: Appearance) => themeCaches[mode];

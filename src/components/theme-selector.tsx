@@ -1,16 +1,18 @@
 import { Pressable, Text, View } from 'react-native';
 import {
   useAppTheme,
-  type ThemeMode,
+  type Appearance,
 } from '@/providers/theme';
 
 export function ThemeSelector() {
-  const { mode, colors, setMode, storageError } = useAppTheme();
+  const { appearance: mode, winterAvailable, colors, setMode, storageError } = useAppTheme();
 
-  const options: { value: ThemeMode; label: string }[] = [
+  const options: { value: Appearance; label: string }[] = [
     { value: 'light', label: '☀ Светлая' },
     { value: 'dark', label: '☾ Тёмная' },
   ];
+
+  if (winterAvailable) options.unshift({ value: 'winter', label: '❄ Новогодняя' });
 
   return (
     <View style={{ marginTop: 14, gap: 7 }}>
@@ -37,7 +39,7 @@ export function ThemeSelector() {
           Тема приложения
         </Text>
 
-        <View style={{ flexDirection: 'row', gap: 6 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {options.map((option) => (
             <Pressable
               key={option.value}
@@ -47,7 +49,7 @@ export function ThemeSelector() {
               }}
               onPress={() => setMode(option.value)}
               style={{
-                flex: 1,
+                flexGrow: 1, flexBasis: 105,
                 minHeight: 40,
                 justifyContent: 'center',
                 alignItems: 'center',
@@ -74,6 +76,12 @@ export function ThemeSelector() {
             </Pressable>
           ))}
         </View>
+
+        {winterAvailable && (
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            Новогодняя тема доступна до 17 января включительно. Светлую или тёмную можно выбрать в любой момент.
+          </Text>
+        )}
 
         {storageError && (
           <Text style={{ color: colors.error, fontSize: 12 }}>

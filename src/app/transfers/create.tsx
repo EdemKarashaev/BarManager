@@ -1,4 +1,4 @@
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
 import { router } from 'expo-router';
@@ -34,20 +34,20 @@ type CartItem = {
   quantity: number;
 };
 
-const makeThemeC = (bmMode: ThemeMode) => ({
-  bg: (bmMode === 'light' ? '#FFFFFF' : '#080809'),
-  card: (bmMode === 'light' ? '#F5F5F5' : '#242428'),
-  red: (bmMode === 'light' ? '#B00020' : '#CC0014'),
+const makeThemeC = (bmMode: Appearance) => ({
+  bg: (bmMode === 'winter' ? palettes.winter.background : bmMode === 'light' ? '#FFFFFF' : '#080809'),
+  card: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : '#242428'),
+  red: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#B00020' : '#CC0014'),
   white: (bmMode === 'light' ? '#111111' : '#FFFFFF'),
-  muted: (bmMode === 'light' ? '#666666' : '#AAAAAA'),
+  muted: (bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : '#AAAAAA'),
   green: (bmMode === 'light' ? '#187747' : '#79D5A4'),
 });
-const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light') };
-const getThemeC = (mode: ThemeMode) => themeCacheC[mode];
+const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light'), winter: makeThemeC('winter') };
+const getThemeC = (mode: Appearance) => themeCacheC[mode];
 
 
 export default function CreateTransferScreen() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
   const styles = getThemestyles(bmMode);
 
@@ -383,7 +383,7 @@ export default function CreateTransferScreen() {
             <TextInput
               style={styles.input}
               placeholder="Название или код"
-              placeholderTextColor={(bmMode === 'light' ? '#666666' : "#777777")}
+              placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#777777")}
               value={search}
               onChangeText={(text) => {
                 setSearch(text);
@@ -437,7 +437,7 @@ export default function CreateTransferScreen() {
                   style={styles.input}
                   keyboardType="decimal-pad"
                   placeholder="Например, 1,250"
-                  placeholderTextColor={(bmMode === 'light' ? '#666666' : "#777777")}
+                  placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#777777")}
                   value={quantity}
                   onChangeText={setQuantity}
                 />
@@ -525,7 +525,7 @@ export default function CreateTransferScreen() {
   );
 }
 
-const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
+const makeThemestyles = (bmMode: Appearance) => StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: getThemeC(bmMode).bg,
@@ -621,7 +621,7 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     marginTop: 5,
   },
   editor: {
-    backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#303035'),
+    backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#303035'),
     borderRadius: 14,
     padding: 16,
     marginTop: 14,
@@ -675,6 +675,6 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     marginTop: 20,
   },
 });
-const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light') };
-const getThemestyles = (mode: ThemeMode) => themeCachestyles[mode];
+const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light'), winter: makeThemestyles('winter') };
+const getThemestyles = (mode: Appearance) => themeCachestyles[mode];
 

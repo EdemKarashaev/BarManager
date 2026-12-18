@@ -2,7 +2,7 @@ import { compareSourceOrder } from "../lib/order-source-sort";
 import { Alert, Pressable } from "react-native";
 import { OrderCycleManager } from "@/components/order-cycle-manager";
 import type { OrderCycle } from "@/lib/orders-api";
-import { useAppTheme } from '@/providers/theme';
+import { palettes, useAppTheme } from '@/providers/theme';
 import { OrderProductCreate } from "@/components/order-product-create";
 import { IikoPriceImport } from "@/components/iiko-price-import";
 /* eslint-disable react-hooks/set-state-in-effect -- Reset remote data immediately when account or reporting period changes; stale data must not remain editable. */
@@ -54,7 +54,7 @@ function AdminQuantityCell({
   disabled: boolean;
   onSave: (quantity: number) => Promise<boolean>;
 }) {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
   const [text, setText] = useState(String(value));
@@ -99,7 +99,7 @@ function AdminQuantityCell({
         keyboardType="decimal-pad"
         selectTextOnFocus
         editable={!disabled && !saving}
-        style={{ color: bmMode === 'light' ? '#111111' : (disabled ? '#888' : '#fff'), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, textAlign: "center", minHeight: 34, padding: 3 }}
+        style={{ color: bmMode === 'light' ? '#111111' : (disabled ? '#888' : '#fff'), backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, textAlign: "center", minHeight: 34, padding: 3 }}
       />
     </View>
   );
@@ -114,7 +114,7 @@ type CatalogEditCellProps = {
 
 function CatalogEditCell(props: CatalogEditCellProps) {
   const { value, disabled, label, kind } = props;
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
   const original = value ?? "";
@@ -165,9 +165,9 @@ function CatalogEditCell(props: CatalogEditCellProps) {
         keyboardType={kind === "amount" ? "decimal-pad" : "default"}
         selectTextOnFocus={kind === "amount"}
         placeholder={kind === "amount" ? "Не задано" : "Название товара"}
-        placeholderTextColor={(bmMode === 'light' ? '#666666' : "#888")}
+        placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#888")}
         editable={!disabled && !saving}
-        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: kind === "name" ? "left" : "center" }}
+        style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderColor: focused ? "#c7a56b" : "#505056", borderWidth: 1, borderRadius: 5, minHeight: 34, padding: 4, textAlign: kind === "name" ? "left" : "center" }}
       />
     </View>
   );
@@ -185,7 +185,7 @@ function SupplierDropdown({
   productName: string;
   onChange: (supplierId: string | null) => Promise<boolean>;
 }) {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
 
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -204,39 +204,39 @@ function SupplierDropdown({
         accessibilityLabel={`Поставщик для ${productName}: ${currentName}`}
         disabled={disabled}
         onPress={() => setOpen(true)}
-        style={{ minHeight: 38, borderWidth: 1, borderColor: (bmMode === 'light' ? '#DDDDDD' : "#505056"), borderRadius: 6, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}
+        style={{ minHeight: 38, borderWidth: 1, borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#505056"), borderRadius: 6, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}
       >
         <Text numberOfLines={1} style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), flex: 1 }}>{currentName}</Text>
-        <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b") }}>▾</Text>
+        <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : "#c7a56b") }}>▾</Text>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(0,0,0,0.7)", padding: 20 }}>
-          <View style={{ width: "100%", maxWidth: 440, maxHeight: "80%", backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202226"), borderColor: (bmMode === 'light' ? '#DDDDDD' : "#505056"), borderWidth: 1, borderRadius: 12, padding: 16 }}>
+          <View style={{ width: "100%", maxWidth: 440, maxHeight: "80%", backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"), borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#505056"), borderWidth: 1, borderRadius: 12, padding: 16 }}>
             <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 18, fontWeight: "700", marginBottom: 12 }}>Выбрать поставщика</Text>
-            <Text style={{ color: (bmMode === 'light' ? '#666666' : "#aaa"), marginBottom: 10 }} numberOfLines={2}>{productName}</Text>
+            <Text style={{ color: (bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#aaa"), marginBottom: 10 }} numberOfLines={2}>{productName}</Text>
             <TextInput
               accessibilityLabel="Поиск поставщика"
               value={search}
               onChangeText={setSearch}
               placeholder="Поиск поставщика…"
-              placeholderTextColor={(bmMode === 'light' ? '#666666' : "#999")}
-              style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#303238"), borderRadius: 7, padding: 10, marginBottom: 10 }}
+              placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#999")}
+              style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#303238"), borderRadius: 7, padding: 10, marginBottom: 10 }}
             />
             <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
               {options.map((option) => (
                 <TouchableOpacity
                   key={option.id || "none"}
                   onPress={() => void choose(option.id)}
-                  style={{ paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: (bmMode === 'light' ? '#DDDDDD' : "#383a40"), flexDirection: "row", justifyContent: "space-between" }}
+                  style={{ paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"), flexDirection: "row", justifyContent: "space-between" }}
                 >
                   <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), flex: 1 }}>{option.name}</Text>
-                  {(value ?? "") === option.id && <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b") }}>✓</Text>}
+                  {(value ?? "") === option.id && <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : "#c7a56b") }}>✓</Text>}
                 </TouchableOpacity>
               ))}
-              {!options.length && <Text style={{ color: (bmMode === 'light' ? '#666666' : "#aaa"), padding: 12 }}>Поставщики не найдены</Text>}
+              {!options.length && <Text style={{ color: (bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#aaa"), padding: 12 }}>Поставщики не найдены</Text>}
             </ScrollView>
             <TouchableOpacity onPress={() => { setOpen(false); setSearch(""); }} style={{ padding: 12, marginTop: 12, alignItems: "center" }}>
-              <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b"), fontWeight: "600" }}>Отмена</Text>
+              <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : "#c7a56b"), fontWeight: "600" }}>Отмена</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -257,7 +257,7 @@ export function OrdersAdmin({
   week: string;
   cycleId?: string | null;
 }) {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
   // Prevent app updates while the administrator order screen is mounted.
@@ -792,7 +792,7 @@ export function OrdersAdmin({
             onPress={() => setShowAllProducts((v) => !v)}
             style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, gap: 10 }}
           >
-            <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b"), fontSize: 21 }}>{showAllProducts ? "☑" : "☐"}</Text>
+            <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : "#c7a56b"), fontSize: 21 }}>{showAllProducts ? "☑" : "☐"}</Text>
             <Text style={os.text}>Показать все товары</Text>
           </TouchableOpacity>
           <View style={{ gap: 8, marginVertical: 12 }}>
@@ -820,7 +820,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Предыдущий ресторан"
                   disabled={androidLocationIndex === 0 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.max(0, index - 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>‹</Text>
                 </TouchableOpacity>
@@ -832,12 +832,12 @@ export function OrdersAdmin({
                   accessibilityLabel="Следующий ресторан"
                   disabled={androidLocationIndex >= context.locations.length - 1 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.min(context.locations.length - 1, index + 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>›</Text>
                 </TouchableOpacity>
               </View>
-              <View style={{ flexDirection: "row", backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#25272b") }}>
+              <View style={{ flexDirection: "row", backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#25272b") }}>
                 <Text style={[os.cell, { flex: 1.7, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Товар / поставщик</Text>
                 <Text style={[os.cell, { flex: 0.8, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Цена</Text>
                 <Text style={[os.cell, { flex: 0.9, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Кол-во</Text>
@@ -850,7 +850,7 @@ export function OrdersAdmin({
                       minHeight: 55,
                       paddingVertical: 8,
                       borderBottomWidth: 1,
-                      borderBottomColor: (bmMode === 'light' ? '#DDDDDD' : "#383a40") }}>
+                      borderBottomColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40") }}>
                     <Text style={[os.cell, { flex: 1.7, width: undefined, minWidth: 0, borderBottomWidth: 0 }]} numberOfLines={3}>{row.name}{"\n"}{row.supplier}</Text>
                     <Text style={[os.cell, { flex: 0.8, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>{row.price ?? "—"}</Text>
                     <View style={{ flex: 0.9, minWidth: 0 }}>
@@ -916,9 +916,9 @@ export function OrdersAdmin({
                       paddingVertical: 7,
                       paddingHorizontal: 10,
                       borderWidth: 1,
-                      borderColor: (bmMode === 'light' ? '#DDDDDD' : "#383a40"),
+                      borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"),
                       borderRadius: 7,
-                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202226"),
+                      backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
                     }}
                   >
                     <View style={{ flex: 1, minWidth: 145 }}>
@@ -1027,7 +1027,7 @@ export function OrdersAdmin({
             onPress={() => setShowAllProducts((v) => !v)}
             style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, gap: 10 }}
           >
-            <Text style={{ color: (bmMode === 'light' ? '#B00020' : "#c7a56b"), fontSize: 21 }}>{showAllProducts ? "☑" : "☐"}</Text>
+            <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : "#c7a56b"), fontSize: 21 }}>{showAllProducts ? "☑" : "☐"}</Text>
             <Text style={os.text}>Показать все товары</Text>
           </TouchableOpacity>
           <View style={{ gap: 8, marginVertical: 12 }}>
@@ -1057,7 +1057,7 @@ export function OrdersAdmin({
                   accessibilityLabel="Предыдущий ресторан"
                   disabled={androidLocationIndex === 0 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.max(0, index - 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex === 0 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>‹</Text>
                 </TouchableOpacity>
@@ -1069,12 +1069,12 @@ export function OrdersAdmin({
                   accessibilityLabel="Следующий ресторан"
                   disabled={androidLocationIndex >= context.locations.length - 1 || busy}
                   onPress={() => setAndroidLocationIndex((index) => Math.min(context.locations.length - 1, index + 1))}
-                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#202023"), borderRadius: 8, opacity: androidLocationIndex >= context.locations.length - 1 ? 0.4 : 1 }}
                 >
                   <Text style={os.text}>›</Text>
                 </TouchableOpacity>
               </View>
-              <View style={{ flexDirection: "row", backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#25272b") }}>
+              <View style={{ flexDirection: "row", backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#25272b") }}>
                 <Text style={[os.cell, { flex: 1.7, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Товар / поставщик</Text>
                 <Text style={[os.cell, { flex: 0.8, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Цена</Text>
                 <Text style={[os.cell, { flex: 0.9, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>Кол-во</Text>
@@ -1095,7 +1095,7 @@ export function OrdersAdmin({
                       minHeight: 55,
                       paddingVertical: 8,
                       borderBottomWidth: 1,
-                      borderBottomColor: (bmMode === 'light' ? '#DDDDDD' : "#383a40") }}>
+                      borderBottomColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40") }}>
                     <Text style={[os.cell, { flex: 1.7, width: undefined, minWidth: 0, borderBottomWidth: 0 }]} numberOfLines={3}>{row.name}{"\n"}{row.supplier}</Text>
                     <Text style={[os.cell, { flex: 0.8, width: undefined, minWidth: 0, borderBottomWidth: 0 }]}>{row.price ?? "—"}</Text>
                     <View style={{ flex: 0.9, minWidth: 0 }}>
@@ -1198,9 +1198,9 @@ export function OrdersAdmin({
                       paddingVertical: 7,
                       paddingHorizontal: 10,
                       borderWidth: 1,
-                      borderColor: (bmMode === 'light' ? '#DDDDDD' : "#383a40"),
+                      borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"),
                       borderRadius: 7,
-                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202226"),
+                      backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
                     }}
                   >
                     <View style={{ flex: 1, minWidth: 145 }}>
@@ -1337,7 +1337,7 @@ export function OrdersAdmin({
             accessibilityLabel="Поиск в каталоге"
             style={os.input}
             placeholder="Поиск по названию…"
-            placeholderTextColor={(bmMode === 'light' ? '#666666' : "#aaa")}
+            placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#aaa")}
             value={query}
             onChangeText={setQuery}
           />
