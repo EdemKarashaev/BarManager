@@ -49,7 +49,7 @@ type Route =
 
 type Tab = 'menu' | 'guide' | 'orders' | 'settings';
 
-const C = {
+const classic = {
   bg: '#000000',
   surface: '#FFFFFF',
   red: '#CC0014',
@@ -83,7 +83,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 function Icon({
   name,
   size = 24,
-  color = C.text,
+  color = classic.text,
 }: {
   name: string;
   size?: number;
@@ -144,10 +144,15 @@ function Icon({
 }
 
 export default function HomeScreen() {
-  const { mode, colors } = useAppTheme();
+  const { mode, colors, appearance } = useAppTheme();
+  const winter = appearance === 'winter';
+  const C = useMemo(() => winter ? {
+    bg: colors.background, surface: colors.surface, red: colors.accent,
+    text: colors.text, muted: colors.muted, border: colors.border, soft: colors.input,
+  } : classic, [winter, colors]);
   const styles = useMemo(
-    () => createStyles(mode),
-    [mode]
+    () => createStyles(mode, C),
+    [mode, C]
   );
   const { session, staff, signOut, offline, retry } = useAuth();
   const u = useUpdate();
@@ -546,7 +551,7 @@ export default function HomeScreen() {
 
           <View style={styles.brandDivider} />
 
-          <Text style={styles.managerText}>BAR MANAGER</Text>
+          <Text style={styles.managerText}>{winter ? '❄ BAR MANAGER' : 'BAR MANAGER'}</Text>
         </View>
 
         <View style={styles.headerActions}>
@@ -560,7 +565,7 @@ export default function HomeScreen() {
             accessibilityLabel="Уведомления"
           >
             <Icon name="bell" size={23} color={C.text} />
-            {notificationCount > 0 && <View style={{ position: 'absolute', top: 3, right: 3, width: 17, height: 17, borderRadius: 9, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#fff', fontSize: 10 }}>{notificationCount > 99 ? '99+' : notificationCount}</Text></View>}
+            {notificationCount > 0 && <View style={{ position: 'absolute', top: 3, right: 3, width: 17, height: 17, borderRadius: 9, backgroundColor: winter ? colors.primary : C.red, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#fff', fontSize: 10 }}>{notificationCount > 99 ? '99+' : notificationCount}</Text></View>}
           </Pressable>
 
           <Pressable
@@ -888,7 +893,7 @@ export default function HomeScreen() {
   );
 }
 
-const createStyles = (mode: 'light' | 'dark') => StyleSheet.create({
+const createStyles = (mode: 'light' | 'dark', C: typeof classic) => StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: mode === 'light' ? '#FFFFFF' : C.bg,
@@ -1008,7 +1013,7 @@ const createStyles = (mode: 'light' | 'dark') => StyleSheet.create({
   },
 
   greeting: {
-    color: mode === 'light' ? '#111111' : C.surface,
+    color: mode === 'light' ? '#111111' : (C === classic ? C.surface : C.text),
     fontSize: 25,
     fontWeight: '800',
     marginBottom: 8,
@@ -1090,7 +1095,7 @@ const createStyles = (mode: 'light' | 'dark') => StyleSheet.create({
   },
 
   activeTabIcon: {
-    backgroundColor: '#FCE7E9',
+    backgroundColor: C === classic ? '#FCE7E9' : C.soft,
   },
 
   tabLabel: {
@@ -1122,7 +1127,7 @@ const createStyles = (mode: 'light' | 'dark') => StyleSheet.create({
   },
 
   detailTitle: {
-    color: mode === 'light' ? '#111111' : C.surface,
+    color: mode === 'light' ? '#111111' : (C === classic ? C.surface : C.text),
     fontSize: 27,
     fontWeight: '800',
     marginBottom: 12,

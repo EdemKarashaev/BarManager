@@ -1,6 +1,6 @@
 import { compareSourceOrder, sourceCategoryIndex, normalizeOrderName } from "../lib/order-source-sort";
 import { OrderCyclesList } from "@/components/order-cycles-list";
-import { useAppTheme } from '@/providers/theme';
+import { palettes, useAppTheme } from '@/providers/theme';
 import { usePreventRemove } from "expo-router";
 import { mergeOrderQuantities } from "@/lib/order-merge";
 import { Modal } from "react-native";
@@ -60,7 +60,7 @@ type ProductRowProps = {
 };
 
 const ProductRow = memo(function ProductRow({ product: p, supplierName, quantity, editable, busy, onChange, onStep }: ProductRowProps) {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
   return (
@@ -70,19 +70,19 @@ const ProductRow = memo(function ProductRow({ product: p, supplierName, quantity
       <View style={[os.row, { gap: 8 }]}>
         <Text style={[os.text, { flex: 1, fontSize: 13 }]}>{p.price === null ? 'Цена не задана' : `${p.price} ₽`}</Text>
         <Text style={[os.muted, { fontSize: 12 }]}>{lineAmount(p.price, quantity || '0') ?? '—'} ₽</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: (bmMode === 'light' ? '#DDDDDD' : '#5d5358'), borderRadius: 7, overflow: 'hidden' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : '#5d5358'), borderRadius: 7, overflow: 'hidden' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Уменьшить количество: ${p.name}`}
             disabled={!editable || busy} onPress={() => onStep(p.id, -1)}
-            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#303035') }}>
+            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#303035') }}>
             <Text style={{ color: (bmMode === 'light' ? '#111111' : '#fff'), fontSize: 21 }}>−</Text>
           </Pressable>
           <TextInput accessibilityLabel={`Количество: ${p.name}`} editable={editable && !busy}
             keyboardType="decimal-pad" maxLength={12} selectTextOnFocus placeholder="0"
-            placeholderTextColor={(bmMode === 'light' ? '#666666' : "#aaa")} value={quantity} onChangeText={(q) => onChange(p.id, q)}
+            placeholderTextColor={(bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : "#aaa")} value={quantity} onChangeText={(q) => onChange(p.id, q)}
             style={{ width: 43, height: 34, padding: 0, color: (bmMode === 'light' ? '#111111' : '#fff'), textAlign: 'center', fontSize: 14 }} />
           <Pressable accessibilityRole="button" accessibilityLabel={`Увеличить количество: ${p.name}`}
             disabled={!editable || busy} onPress={() => onStep(p.id, 1)}
-            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'light' ? '#FCE7E9' : '#D71920') }}>
+            style={{ width: 32, height: 34, justifyContent: 'center', alignItems: 'center', backgroundColor: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#FCE7E9' : '#D71920') }}>
             <Text style={{ color: (bmMode === 'light' ? '#111111' : '#fff'), fontSize: 21 }}>+</Text>
           </Pressable>
         </View>
@@ -92,7 +92,7 @@ const ProductRow = memo(function ProductRow({ product: p, supplierName, quantity
 });
 
 export default function OrdersScreen() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const os = getThemeos(bmMode);
 
   const { session } = useAuth();
@@ -862,10 +862,10 @@ export default function OrdersScreen() {
           <View style={{
             width: "100%",
             maxWidth: 420,
-            backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#202226"),
+            backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
             borderRadius: 14,
             borderWidth: 1,
-            borderColor: (bmMode === 'light' ? '#DDDDDD' : "#36363B"),
+            borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#36363B"),
             padding: 20,
             gap: 14,
           }}>
@@ -910,7 +910,7 @@ export default function OrdersScreen() {
                } else {
                  router.dismissTo("/home");
                }
-             }} disabled={busy || loading || exitAfterSave} style={{ paddingVertical: 5, paddingHorizontal: 8, borderRadius: 7, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920") }}>
+             }} disabled={busy || loading || exitAfterSave} style={{ paddingVertical: 5, paddingHorizontal: 8, borderRadius: 7, backgroundColor: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#FCE7E9' : "#D71920") }}>
              <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 13 }}>{historyOpen ? "‹ Назад" : "‹ Главная"}</Text>
            </Pressable>
            <Text style={[os.title, { fontSize: 20 }]}>{historyOpen ? "История заказов" : "Заказы"}</Text>
@@ -1025,7 +1025,7 @@ export default function OrdersScreen() {
                       borderWidth: 2,
                       borderColor: choices[id] === side
                         ? "#C7A56B" : "#36363B",
-                      backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#292B2E"),
+                      backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#292B2E"),
                     }}
                   >
                     <Text style={os.muted}>
@@ -1078,14 +1078,14 @@ export default function OrdersScreen() {
                    </Pressable>
                  </View>
                  {confirmClear && editable && (
-                   <View style={[os.card, { padding: 12, gap: 9, borderWidth: 1, borderColor: (bmMode === 'light' ? '#D99BA1' : "#D71920") }]}>
+                   <View style={[os.card, { padding: 12, gap: 9, borderWidth: 1, borderColor: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#D99BA1' : "#D71920") }]}>
                      <Text style={os.heading}>Очистить заказ?</Text>
                      <Text style={os.muted}>Все количества товаров в заказе этого ресторана за выбранную неделю будут удалены. Действие нельзя отменить автоматически.</Text>
                      <View style={{ flexDirection: "row", gap: 8 }}>
-                       <Pressable onPress={() => setConfirmClear(false)} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'light' ? '#F5F5F5' : "#303035"), borderRadius: 8, alignItems: "center" }}>
+                       <Pressable onPress={() => setConfirmClear(false)} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : "#303035"), borderRadius: 8, alignItems: "center" }}>
                          <Text style={os.text}>Отмена</Text>
                        </Pressable>
-                       <Pressable onPress={() => void clearOrder()} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920"), borderRadius: 8, alignItems: "center" }}>
+                       <Pressable onPress={() => void clearOrder()} disabled={busy} style={{ flex: 1, padding: 10, backgroundColor: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#FCE7E9' : "#D71920"), borderRadius: 8, alignItems: "center" }}>
                          <Text style={os.text}>Да, очистить</Text>
                        </Pressable>
                      </View>
@@ -1119,10 +1119,10 @@ export default function OrdersScreen() {
                          renderItem={({ item: entry }) => {
                if (entry.kind === 'section') {
                  return (
-                   <View style={{ backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#292B2E'), borderLeftWidth: 3,
-                     borderLeftColor: (bmMode === 'light' ? '#DDDDDD' : '#C7A56B'), paddingHorizontal: 12,
+                   <View style={{ backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#292B2E'), borderLeftWidth: 3,
+                     borderLeftColor: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#DDDDDD' : '#C7A56B'), paddingHorizontal: 12,
                      paddingVertical: 8, marginTop: 10, marginBottom: 4 }}>
-                     <Text style={{ color: (bmMode === 'light' ? '#B00020' : '#C7A56B'), fontWeight: '700', fontSize: 13 }}>
+                     <Text style={{ color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : '#C7A56B'), fontWeight: '700', fontSize: 13 }}>
                        {entry.title.toUpperCase()} · {entry.count} поз.
                      </Text>
                    </View>
@@ -1158,7 +1158,7 @@ export default function OrdersScreen() {
              {editable ? (
                <View style={{ flexDirection: "row", gap: 7 }}>
                  <Pressable disabled={busy} onPress={() => void save()}
-                   style={{ flex: 1, backgroundColor: (bmMode === 'light' ? '#FCE7E9' : "#D71920"), paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
+                   style={{ flex: 1, backgroundColor: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#FCE7E9' : "#D71920"), paddingVertical: 10, borderRadius: 8, alignItems: "center" }}>
                    <Text style={{ color: (bmMode === 'light' ? '#111111' : "#fff"), fontSize: 12, fontWeight: "600" }}>{busy ? "Сохраняем…" : "Сохранить"}</Text>
                  </Pressable>
                  <Pressable disabled={busy || !check.canSubmit || unavailable} onPress={() => void save(true)}

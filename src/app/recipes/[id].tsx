@@ -4,7 +4,7 @@ import {
 } from '@/lib/recipe-alcohol';
 import { RecipePhotoBlock } from '@/components/recipe-photo';
 import { usePermissions } from '@/lib/permissions';
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -19,7 +19,7 @@ import { canCalculate } from '@/lib/recipe-calculator';
 export default function RecipeScreen() {
   const { width } = useWindowDimensions();
   const desktop = width >= 900;
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const s = getThemes(bmMode);
   const palette = getThemepalette(bmMode);
   const ui = getThemeui(bmMode);
@@ -171,7 +171,7 @@ export default function RecipeScreen() {
           desktop && s.desktopRecipeColumn,
         ]}>
       {offline && <Text style={{
-        color: (bmMode === 'light' ? '#B00020' : '#C7A56B'),
+        color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : '#C7A56B'),
         fontSize: 12,
       }}>Сохранённая версия ТТК</Text>}
       {!!recipe.description && <Text style={ui.body}>{recipe.description}</Text>}
@@ -228,7 +228,7 @@ export default function RecipeScreen() {
     </ScrollView>}
   </SafeAreaView>;
 }
-const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
+const makeThemes = (bmMode: Appearance) => StyleSheet.create({
   desktopContent: {
     width: '100%',
     maxWidth: 1400,
@@ -261,7 +261,7 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
   },
   content: { padding: 22, paddingBottom: 40, gap: 15 }, loading: { padding: 40 },
   heading: { color: getThemepalette(bmMode).text, fontWeight: '600', fontSize: 20, marginTop: 5 },
-  variants: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, variant: { borderWidth: 1, borderColor: getThemepalette(bmMode).border, padding: 14, borderRadius: 10 }, selected: { borderColor: (bmMode === 'light' ? '#D99BA1' : '#C45C63'), backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#413035') },
+  variants: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, variant: { borderWidth: 1, borderColor: getThemepalette(bmMode).border, padding: 14, borderRadius: 10 }, selected: { borderColor: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#D99BA1' : '#C45C63'), backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#413035') },
   panel: { backgroundColor: getThemepalette(bmMode).panel, padding: 18, borderRadius: 12, gap: 10,
     borderWidth: 1,
     borderColor: getThemepalette(bmMode).border },
@@ -270,6 +270,6 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
   note: { fontSize: 12, lineHeight: 18, color: getThemepalette(bmMode).muted }, link: { color: (bmMode === 'light' ? '#B00020' : '#EE9EA4'), fontSize: 13, paddingVertical: 7 },
   step: { flexDirection: 'row', gap: 12 }, number: { color: (bmMode === 'light' ? '#B00020' : '#EE9EA4'), fontSize: 17, fontWeight: '700', paddingTop: 2 },
 });
-const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light') };
-const getThemes = (mode: ThemeMode) => themeCaches[mode];
+const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light'), winter: makeThemes('winter') };
+const getThemes = (mode: Appearance) => themeCaches[mode];
 

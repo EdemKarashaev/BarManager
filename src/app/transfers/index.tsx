@@ -1,5 +1,5 @@
 import { TransferSummary } from '@/components/transfers/summary';
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
 import { router, useFocusEffect } from 'expo-router';
@@ -33,17 +33,17 @@ type Location = {
   name: string;
 };
 
-const makeThemeC = (bmMode: ThemeMode) => ({
-  bg: (bmMode === 'light' ? '#FFFFFF' : '#080809'),
-  card: (bmMode === 'light' ? '#F5F5F5' : '#242428'),
-  red: (bmMode === 'light' ? '#B00020' : '#CC0014'),
+const makeThemeC = (bmMode: Appearance) => ({
+  bg: (bmMode === 'winter' ? palettes.winter.background : bmMode === 'light' ? '#FFFFFF' : '#080809'),
+  card: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : '#242428'),
+  red: (bmMode === 'winter' ? palettes.winter.primary : bmMode === 'light' ? '#B00020' : '#CC0014'),
   white: (bmMode === 'light' ? '#111111' : '#FFFFFF'),
-  muted: (bmMode === 'light' ? '#666666' : '#AAAAAA'),
+  muted: (bmMode === 'winter' ? palettes.winter.muted : bmMode === 'light' ? '#666666' : '#AAAAAA'),
   green: (bmMode === 'light' ? '#187747' : '#79D5A4'),
-  border: (bmMode === 'light' ? '#DDDDDD' : '#39393E'),
+  border: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : '#39393E'),
 });
-const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light') };
-const getThemeC = (mode: ThemeMode) => themeCacheC[mode];
+const themeCacheC = { dark: makeThemeC('dark'), light: makeThemeC('light'), winter: makeThemeC('winter') };
+const getThemeC = (mode: Appearance) => themeCacheC[mode];
 
 
 const STATUS: Record<string, string> = {
@@ -83,7 +83,7 @@ async function loadArchivedTransfers(): Promise<Transfer[]> {
 }
 
 export default function TransfersScreen() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const C = getThemeC(bmMode);
   const styles = getThemestyles(bmMode);
 
@@ -399,7 +399,7 @@ export default function TransfersScreen() {
   );
 }
 
-const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
+const makeThemestyles = (bmMode: Appearance) => StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: getThemeC(bmMode).bg,
@@ -462,7 +462,7 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     borderRadius: 9,
   },
   activeTab: {
-    backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#404046'),
+    backgroundColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#F5F5F5' : '#404046'),
   },
   tabText: {
     color: getThemeC(bmMode).muted,
@@ -516,7 +516,7 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     marginTop: 12,
   },
   status: {
-    color: (bmMode === 'light' ? '#B00020' : '#F1C47B'),
+    color: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#B00020' : '#F1C47B'),
     fontSize: 13,
     fontWeight: '700',
   },
@@ -562,6 +562,6 @@ const makeThemestyles = (bmMode: ThemeMode) => StyleSheet.create({
     textAlign: 'center',
   },
 });
-const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light') };
-const getThemestyles = (mode: ThemeMode) => themeCachestyles[mode];
+const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light'), winter: makeThemestyles('winter') };
+const getThemestyles = (mode: Appearance) => themeCachestyles[mode];
 

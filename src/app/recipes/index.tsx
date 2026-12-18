@@ -1,6 +1,6 @@
 import { calculateVariantAlcohol, formatAlcoholStrength } from '@/lib/recipe-alcohol';
 import { usePermissions } from '@/lib/permissions';
-import { useAppTheme, type ThemeMode } from '@/providers/theme';
+import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 import { RecipeCreate } from '@/components/recipe-create';
 import { RecipeAdminMenu } from '@/components/recipe-admin-menu';
 import { RecipeExport } from '@/components/recipe-export';
@@ -19,7 +19,7 @@ import { useAuth } from '@/providers/auth';
 type Filter = 'all' | RecipeStatus;
 const filters: { key: Filter; label: string }[] = [{ key: 'all', label: 'Все' }, { key: 'coming_soon', label: 'На ввод' }, { key: 'phasing_out', label: 'На вывод' }];
 export default function RecipesScreen() {
-  const { mode: bmMode } = useAppTheme();
+  const { appearance: bmMode } = useAppTheme();
   const s = getThemes(bmMode);
   const palette = getThemepalette(bmMode);
   const ui = getThemeui(bmMode);
@@ -298,7 +298,7 @@ export default function RecipesScreen() {
         renderItem={renderRecipe} />
   </SafeAreaView>;
 }
-const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
+const makeThemes = (bmMode: Appearance) => StyleSheet.create({
   archiveTabs: {
     flexDirection: 'row',
     marginHorizontal: 14,
@@ -328,12 +328,12 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
     height: 22,
     borderRadius: 5,
     borderWidth: 1.5,
-    borderColor: (bmMode === 'light' ? '#DDDDDD' : '#C7A56B'),
+    borderColor: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#DDDDDD' : '#C7A56B'),
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxChecked: {
-    backgroundColor: (bmMode === 'light' ? '#CC0014' : '#C7A56B'),
+    backgroundColor: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#CC0014' : '#C7A56B'),
   },
   checkmark: {
     color: '#181818',
@@ -362,7 +362,7 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
   header: { paddingHorizontal: 16, paddingBottom: 10, gap: 4 },
   search: { marginHorizontal: 14, flexDirection: 'row', backgroundColor: getThemepalette(bmMode).panel, borderWidth: 1, borderColor: getThemepalette(bmMode).border, borderRadius: 12, alignItems: 'center' },
   input: { flex: 1, padding: 10, color: getThemepalette(bmMode).text, fontSize: 14, minHeight: 44 }, clear: { padding: 10 },
-  chips: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 2, gap: 6 }, chip: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: getThemepalette(bmMode).panel, borderWidth: 1, borderColor: getThemepalette(bmMode).border }, selected: { backgroundColor: (bmMode === 'light' ? '#F5F5F5' : '#413035'), borderColor: (bmMode === 'light' ? '#D99BA1' : '#C45C63') },
+  chips: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 2, gap: 6 }, chip: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: getThemepalette(bmMode).panel, borderWidth: 1, borderColor: getThemepalette(bmMode).border }, selected: { backgroundColor: (bmMode === 'winter' ? palettes.winter.input : bmMode === 'light' ? '#F5F5F5' : '#413035'), borderColor: (bmMode === 'winter' ? palettes.winter.accent : bmMode === 'light' ? '#D99BA1' : '#C45C63') },
   count: { marginHorizontal: 16, marginTop: 10, marginBottom: 6, color: getThemepalette(bmMode).muted, fontSize: 11, letterSpacing: 1.5 },
   list: { paddingBottom: 20, gap: 6 },
   card: { backgroundColor: getThemepalette(bmMode).panel, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, gap: 3, borderWidth: 1, borderColor: getThemepalette(bmMode).border, borderLeftWidth: 4 },
@@ -370,6 +370,6 @@ const makeThemes = (bmMode: ThemeMode) => StyleSheet.create({
   category: { color: getThemepalette(bmMode).muted, fontSize: 11 }, name: { color: getThemepalette(bmMode).text, fontSize: 17, fontWeight: '600', lineHeight: 22 },
   loading: { padding: 30, gap: 14, alignItems: 'center' },
 });
-const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light') };
-const getThemes = (mode: ThemeMode) => themeCaches[mode];
+const themeCaches = { dark: makeThemes('dark'), light: makeThemes('light'), winter: makeThemes('winter') };
+const getThemes = (mode: Appearance) => themeCaches[mode];
 
