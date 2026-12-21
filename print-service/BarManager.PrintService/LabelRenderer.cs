@@ -16,14 +16,24 @@ internal static class LabelRenderer
         if (data.WidthMm != 58 || data.HeightMm is not (35 or 60))
             throw new LabelLayoutException("Неподдерживаемый размер этикетки.");
 
-        for (int step = 0; step <= 10; step++)
-        {
-            float scale = (data.HeightMm == 35 ? 0.78f : 1f) - step * 0.025f;
+        // Keep the existing layout for labels that already fit.
+        // On 58 × 60 mm only, retry with tighter vertical gaps before
+        // rejecting a long label. No text is removed or clipped.
+        float[] spacings = data.HeightMm == 35
+            ? new[] { 0.45f }
+            : new[] { 1f, 0.75f, 0.5f, 0.25f };
 
-            if (Layout(g, data, scale, false) <= data.HeightMm - 3.5f)
+        foreach (float spacing in spacings)
+        {
+            for (int step = 0; step <= 10; step++)
             {
-                Layout(g, data, scale, true);
-                return;
+                float scale = (data.HeightMm == 35 ? 0.78f : 1f) - step * 0.025f;
+
+                if (Layout(g, data, scale, spacing, false) <= data.HeightMm - 3.5f)
+                {
+                    Layout(g, data, scale, spacing, true);
+                    return;
+                }
             }
         }
 
@@ -34,13 +44,12 @@ internal static class LabelRenderer
 
     private static float Layout(
         Graphics g, LabelData data,
-        float scale, bool draw)
+        float scale, float spacing, bool draw)
     {
         bool compact = data.HeightMm == 35;
         float x = compact ? 2.8f : 3.8f;
         float width = 58 - 2 * x;
         float y = x;
-        float spacing = compact ? 0.45f : 1f;
 
         using var brand = new Font(
             "Arial", 14 * scale, FontStyle.Bold);
