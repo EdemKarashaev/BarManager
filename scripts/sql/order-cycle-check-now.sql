@@ -18,7 +18,7 @@ declare
     v_returned integer;
     v_now timestamptz;
 begin
-    if auth.uid() is null or not public.order_is_admin() then
+    if auth.uid() is null or public.order_is_admin() is distinct from true then
         raise exception 'Только для администратора';
     end if;
 
