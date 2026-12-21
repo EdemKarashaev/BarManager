@@ -138,6 +138,7 @@ export default function LabelsScreen() {
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkStatus, setBulkStatus] = useState('');
   const bulkLock = useRef(false);
+  const [bulkResetConfirm, setBulkResetConfirm] = useState(false);
   const [copies, setCopies] = useState(1);
   const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
   const [selectedSenior, setSelectedSenior] = useState('');
@@ -508,6 +509,34 @@ export default function LabelsScreen() {
     return '';
   }
   const bulkInvalid = bulkRows.filter(row => bulkTargets.some(id => Number(bulkQty[row.key+':'+id]) > 0) && !!bulkRowError(row));
+  async function resetStoppedBulk() {
+    if (!admin || !session || bulkLock.current) return;
+    bulkLock.current = true;
+    setBulkRunning(true);
+    setBulkResetConfirm(false);
+    const key = 'barmanager:bulk:v1:' + session.user.id;
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      if (raw) {
+        const batch = JSON.parse(raw) as { entries: { jobId?: string }[]; index: number };
+        const entry = batch.entries[batch.index];
+        if (entry) {
+          if (!entry.jobId) throw new Error('Отправка не подтверждена. Сначала проверьте исходное задание.');
+          const job = await fetchPrintJob(entry.jobId);
+          if (!['submitted', 'failed', 'expired', 'uncertain', 'cancelled'].includes(job.status)) {
+            throw new Error('Задание ещё активно. Сброс пока невозможен.');
+          }
+        }
+        await AsyncStorage.removeItem(key);
+      }
+      setBulkStatus('Предыдущая партия сброшена. Проверьте уже напечатанные этикетки перед новой печатью.');
+    } catch (e) {
+      setBulkStatus(e instanceof Error ? e.message : 'Не удалось сбросить партию');
+    } finally {
+      bulkLock.current = false;
+      setBulkRunning(false);
+    }
+  }
   async function runBulk() {
     if (!admin || !session || bulkLock.current || !printerReady || print.pending || print.busy) return;
     bulkLock.current = true;
@@ -1350,6 +1379,11 @@ export default function LabelsScreen() {
       </ScrollView>
       {bulk && admin && <View style={{...panel,margin:8}}>
         {!!bulkStatus && <Text style={{color:colors.text}}>{bulkStatus}</Text>}
+        {!bulkRunning && (bulkResetConfirm ? <>
+          <Text style={{color:colors.error}}>Сбросить сохранённую партию? Уже переданные Windows этикетки могут быть напечатаны. Проверьте их перед новой печатью.</Text>
+          {chip('Подтвердить сброс', false, () => void resetStoppedBulk())}
+          {chip('Назад', false, () => setBulkResetConfirm(false))}
+        </> : chip('Сбросить остановленное задание', false, () => setBulkResetConfirm(true)))}
         {bulkInvalid.length > 0 && <Text style={{color:colors.error}}>Проверьте выбранные позиции: {bulkInvalid.length}</Text>}
         {!printerReady && <Text style={{color:colors.error}}>Принтер не подключён или не в сети</Text>}
         <Pressable accessibilityRole="button" disabled={bulkRunning || !printerReady || !!print.pending || print.busy} onPress={() => void runBulk()} style={{backgroundColor:colors.primary,padding:16,borderRadius:12,alignItems:'center',opacity:bulkRunning || !printerReady || print.pending || print.busy ? 0.5 : 1}}>
