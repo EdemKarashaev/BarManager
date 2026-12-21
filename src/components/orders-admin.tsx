@@ -13,6 +13,7 @@ import {
 import { decimalUnits } from "@/lib/order-rules";
 import { blockUpdates } from '@/lib/update-guard';
 import {
+  fetchOrderCycles,
   orderError,
   ordersRpc,
   orderStatus,
@@ -284,6 +285,9 @@ export function OrdersAdmin({
 
   const [selectedCycle, setSelectedCycle] =
     useState<OrderCycle | null>(null);
+  const [checkRefresh, setCheckRefresh] = useState(0);
+  const [checkFeedback, setCheckFeedback] = useState("");
+  const checkingRef = useRef(false);
 
   const week = selectedCycle?.week_start ?? initialWeek;
 
@@ -328,6 +332,14 @@ export function OrdersAdmin({
       active = false;
     };
   }, [week, cycleId, reload]);
+  const waitingForOrders = context.locations.filter(location =>
+    !orders.some(order => order.location_id === location.id &&
+      ["submitted", "approved"].includes(order.status)),
+  );
+  const checkDone = !!selectedCycle?.checked_at;
+  const canCheckNow = !loading && !busy && !exporting && !error &&
+    context.locations.length > 0 && waitingForOrders.length === 0 &&
+    !checkDone && (!selectedCycle || (selectedCycle.status === "open" && selectedCycle.auto_check_enabled));
   const exportSummary = new Map<string, SummaryRow>();
   for (const o of orders.filter((o) =>
     ["draft", "revision_requested", "submitted", "approved"].includes(o.status),
@@ -567,6 +579,79 @@ export function OrdersAdmin({
       setExporting(false);
     }
   }
+  async function runEarlyCheck() {
+    if (!canCheckNow || checkingRef.current) return;
+    checkingRef.current = true;
+    setBusy(true);
+    setCheckFeedback("");
+    setError("");
+    setMessage("");
+    try {
+      // The server determines the exact current period and rechecks every restaurant.
+      const cycles = await fetchOrderCycles();
+      const target = cycleId
+        ? cycles.find(c => c.id === cycleId)
+        : cycles.find(c => c.cycle_type === "regular" && c.week_start === week);
+      if (!target || target.status !== "open") {
+        throw new Error("Период заказа не открыт.");
+      }
+      const result = await ordersRpc<{
+        already_checked: boolean;
+        check_at: string;
+        checked_at: string;
+        returned: number;
+      }>("bm_orders_cycle_check_now", { p_cycle_id: target.id });
+      setSelectedCycle({ ...target, check_at: result.check_at, checked_at: result.checked_at });
+      setCheckRefresh(v => v + 1);
+      setCheckFeedback(result.already_checked
+        ? "Этот период уже проверен."
+        : result.returned > 0
+          ? `Проверка выполнена. Возвращено заказов из-за общего минимума: ${result.returned}.`
+          : "Проверка выполнена. Заказы не возвращены по общему минимуму.");
+    } catch (e) {
+      setCheckFeedback("Не удалось выполнить проверку: " + orderError(e));
+    } finally {
+      checkingRef.current = false;
+      setBusy(false);
+      setReload(n => n + 1);
+    }
+  }
+
+  function confirmEarlyCheck() {
+    if (!canCheckNow || checkingRef.current) return;
+    const prompt = "Начать проверку общих минимумов сейчас? Заказы с недобором будут возвращены барменам. Подтверждение заказов остаётся ручным.";
+    if (Platform.OS === "web") {
+      if (window.confirm(prompt)) void runEarlyCheck();
+      return;
+    }
+    Alert.alert("Досрочная проверка", prompt, [
+      { text: "Отмена", style: "cancel" },
+      { text: "Проверка", onPress: () => void runEarlyCheck() },
+    ]);
+  }
+
+  function renderOrderCheckActions() {
+    return (
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <OButton title="Проверка" disabled={!canCheckNow} onPress={confirmEarlyCheck} />
+          <OButton
+            title={loading ? "Обновляем…" : "Обновить заказы"}
+            disabled={loading || busy}
+            onPress={() => setReload(n => n + 1)}
+          />
+        </View>
+        {!loading && (
+          <Text style={os.muted}>
+            {checkDone ? "Проверка выполнена" :
+              `Отправлено: ${context.locations.length - waitingForOrders.length} из ${context.locations.length}`}
+          </Text>
+        )}
+        {!!checkFeedback && <Text accessibilityRole="alert" style={os.text}>{checkFeedback}</Text>}
+      </View>
+    );
+  }
+
   async function approveOrder(order: Order) {
     if (busy || !["submitted", "draft", "revision_requested"].includes(order.status)) return;
     setBusy(true);
@@ -878,6 +963,7 @@ export function OrdersAdmin({
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             
             <OrderCycleManager
+              key={checkRefresh}
               selected={selectedCycle}
               week={week}
               disabled={loading || busy || exporting}
@@ -888,15 +974,12 @@ export function OrdersAdmin({
                   cycle.status !== "open"
                 ) return;
 
+                setCheckFeedback("");
                 setSelectedCycle(cycle);
               }}
             />
 <Text style={os.heading}>Рестораны · {selectedCycle?.name ?? week}</Text>
-            <OButton
-              title={loading ? "Обновляем…" : "Обновить заказы"}
-              disabled={loading || busy}
-              onPress={() => setReload((n) => n + 1)}
-            />
+            {renderOrderCheckActions()}
           </View>
           {!loading && (
             <View style={{ gap: 5 }}>
@@ -1160,6 +1243,7 @@ export function OrdersAdmin({
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             
             <OrderCycleManager
+              key={checkRefresh}
               selected={selectedCycle}
               week={week}
               disabled={loading || busy || exporting}
@@ -1170,15 +1254,12 @@ export function OrdersAdmin({
                   cycle.status !== "open"
                 ) return;
 
+                setCheckFeedback("");
                 setSelectedCycle(cycle);
               }}
             />
 <Text style={os.heading}>Рестораны · {selectedCycle?.name ?? week}</Text>
-            <OButton
-              title={loading ? "Обновляем…" : "Обновить заказы"}
-              disabled={loading || busy}
-              onPress={() => setReload((n) => n + 1)}
-            />
+            {renderOrderCheckActions()}
           </View>
           {!loading && (
             <View style={{ gap: 5 }}>
