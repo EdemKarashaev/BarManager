@@ -286,6 +286,7 @@ export function OrdersAdmin({
   const [selectedCycle, setSelectedCycle] =
     useState<OrderCycle | null>(null);
   const [checkRefresh, setCheckRefresh] = useState(0);
+  const [dashboardCycle, setDashboardCycle] = useState<OrderCycle | null>(null);
   const [checkFeedback, setCheckFeedback] = useState("");
   const checkingRef = useRef(false);
 
@@ -311,6 +312,7 @@ export function OrdersAdmin({
     let active = true;
     setLoading(true);
     setError("");
+    setDashboardCycle(null);
     ordersRpc<Order[]>(
       cycleId
         ? "bm_orders_dashboard_cycle"
@@ -319,8 +321,14 @@ export function OrdersAdmin({
         ? { p_cycle_id: cycleId }
         : { p_week: week }
     )
-      .then((rows) => {
+      .then(async (rows) => {
         if (active) setOrders(rows);
+        // Keep the manual check disabled until the current cycle is verified.
+        // Legacy dashboard still works when the cycle API is unavailable.
+        const cycles = await fetchOrderCycles().catch(() => [] as OrderCycle[]);
+        if (active) setDashboardCycle(cycleId
+          ? cycles.find(c => c.id === cycleId) ?? null
+          : cycles.find(c => c.cycle_type === "regular" && c.week_start === week) ?? null);
       })
       .catch((e) => {
         if (active) setError(orderError(e));
@@ -336,10 +344,10 @@ export function OrdersAdmin({
     !orders.some(order => order.location_id === location.id &&
       ["submitted", "approved"].includes(order.status)),
   );
-  const checkDone = !!selectedCycle?.checked_at;
+  const checkDone = !!dashboardCycle?.checked_at || !!selectedCycle?.checked_at;
   const canCheckNow = !loading && !busy && !exporting && !error &&
     context.locations.length > 0 && waitingForOrders.length === 0 &&
-    !checkDone && (!selectedCycle || (selectedCycle.status === "open" && selectedCycle.auto_check_enabled));
+    !checkDone && dashboardCycle?.status === "open" && dashboardCycle.auto_check_enabled;
   const exportSummary = new Map<string, SummaryRow>();
   for (const o of orders.filter((o) =>
     ["draft", "revision_requested", "submitted", "approved"].includes(o.status),
@@ -601,7 +609,9 @@ export function OrdersAdmin({
         checked_at: string;
         returned: number;
       }>("bm_orders_cycle_check_now", { p_cycle_id: target.id });
-      setSelectedCycle({ ...target, check_at: result.check_at, checked_at: result.checked_at });
+      const checkedCycle = { ...target, check_at: result.check_at, checked_at: result.checked_at };
+      setDashboardCycle(checkedCycle);
+      setSelectedCycle(checkedCycle);
       setCheckRefresh(v => v + 1);
       setCheckFeedback(result.already_checked
         ? "Этот период уже проверен."
