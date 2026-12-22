@@ -156,3 +156,29 @@ export function printStatusText(status: PrintStatus) {
       return 'Неизвестный статус';
   }
 }
+
+export type PrintUpdate = {
+  device_id: string;
+  device_name: string;
+  app_version: string | null;
+  launcher_version: string | null;
+  launcher_seen_at: string | null;
+  automatic_enabled: boolean | null;
+  phase: string | null;
+  checked_at: string | null;
+  target_version: string | null;
+  detail: string | null;
+  request_kind: 'check' | 'install' | null;
+  request_status: 'pending' | 'running' | 'done' | 'expired' | null;
+  requested_at: string | null;
+};
+
+export function fetchPrintUpdates() {
+  return rpc<PrintUpdate[]>('bm_print_update_admin_list');
+}
+
+export function requestPrintUpdate(deviceId: string, kind: 'check' | 'install') {
+  return rpc<{ ok: boolean; request_id: string }>('bm_print_update_request', {
+    p_device_id: deviceId, p_kind: kind,
+  });
+}
