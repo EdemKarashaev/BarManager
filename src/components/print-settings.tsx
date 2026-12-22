@@ -40,6 +40,7 @@ export function PrintSettings() {
     useState<PrintLocation[]>([]);
 
   const [updates, setUpdates] = useState<PrintUpdate[]>([]);
+  const [updatedAt, setUpdatedAt] = useState(0);
   const [updateError, setUpdateError] = useState('');
   const [updateConfirm, setUpdateConfirm] = useState('');
 
@@ -69,6 +70,7 @@ export function PrintSettings() {
       );
       try {
         setUpdates(result.isAdmin ? await fetchPrintUpdates() : []);
+        setUpdatedAt(Date.now());
         setUpdateError('');
       } catch (e) {
         setUpdates([]);
@@ -179,96 +181,6 @@ export function PrintSettings() {
 
   if (!allowed) return null;
 
-  const phaseNames: Record<string, string> = {
-    idle: 'Ожидает проверки', disabled: 'Автообновление выключено',
-    checking: 'Проверяет обновление', downloading: 'Скачивает обновление',
-    available: 'Доступна новая версия', up_to_date: 'Установлена актуальная версия',
-    waiting_print: 'Ожидает завершения печати', installing: 'Устанавливает обновление',
-    updated: 'Обновление успешно', failed: 'Ошибка обновления', rolled_back: 'Выполнен откат',
-  };
-
-  function updatePanel(location: PrintLocation) {
-    const device = updates.find(item => item.device_id === location.device_id);
-    if (!device) return null;
-    const live = !!device.launcher_seen_at && Date.now() - new Date(device.launcher_seen_at).getTime() < 90000;
-    const pending = device.request_status === 'pending' || device.request_status === 'running';
-    const date = (value: string | null) => value
-      ? new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '—';
-
-    return (
-      <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 10, gap: 7 }}>
-        <Text style={{ color: colors.text, fontWeight: '700' }}>
-          Служба печати · {device.device_name}
-        </Text>
-        <Text style={{ color: colors.text }}>Версия: {device.app_version ?? '—'}</Text>
-        <Text style={{ color: colors.muted }}>
-          Launcher: {device.launcher_version ?? 'не поддерживает управление'} · {live ? 'в сети' : 'не в сети'}
-        </Text>
-        <Text style={{ color: colors.muted }}>Связь Launcher: {date(device.launcher_seen_at)}</Text>
-        <Text style={{ color: colors.muted }}>Проверка обновлений: {date(device.checked_at)}</Text>
-        <Text style={{ color: colors.text }}>
-          {phaseNames[device.phase ?? ''] ?? 'Статус пока не получен'}
-          {device.target_version ? ' · ' + device.target_version : ''}
-        </Text>
-        {device.launcher_version && <Text style={{ color: colors.muted }}>
-          Автопроверка: {device.automatic_enabled ? 'включена' : 'выключена'}
-        </Text>}
-        {!!device.detail && <Text selectable style={{ color: colors.error }}>{device.detail}</Text>}
-        {pending && <Text style={{ color: colors.primary }}>
-          {device.request_status === 'pending' ? 'Команда отправлена, ожидает получения' : 'Команда выполняется'}
-        </Text>}
-        {device.request_status === 'expired' && <Text style={{ color: colors.error }}>
-          Время ожидания команды истекло. Проверьте связь Launcher.
-        </Text>}
-        {!live ? <Text style={{ color: colors.muted }}>
-          Для удалённого управления нужен запущенный Launcher 0.9.5 или новее.
-        </Text> : !pending && <>
-          {action('Проверить обновления', () => void sendUpdate(device, 'check'))}
-          {updateConfirm === device.device_id ? <>
-            <Text style={{ color: colors.muted }}>
-              Будет установлена только более новая подписанная версия после завершения печати.
-            </Text>
-            {action('Подтвердить обновление', () => void sendUpdate(device, 'install'))}
-            {action('Отмена', () => setUpdateConfirm(''))}
-          </> : action('Обновить принудительно', () => setUpdateConfirm(device.device_id))}
-        </>}
-      </View>
-    );
-  }
-
-  function action(
-    label: string,
-    onPress: () => void,
-    danger = false,
-  ) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        disabled={!!busy || loading}
-        onPress={onPress}
-        style={{
-          padding: 11,
-          borderWidth: 1,
-          borderRadius: 8,
-          borderColor: danger
-            ? colors.error
-            : colors.primary,
-          alignItems: 'center',
-          opacity: busy || loading ? 0.5 : 1,
-        }}
-      >
-        <Text style={{
-          color: danger
-            ? colors.error
-            : colors.primary,
-          fontWeight: '600',
-        }}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  }
-
   return (
     <View style={{
       marginTop: 12,
@@ -309,7 +221,7 @@ export function PrintSettings() {
           Подключение компьютеров и управление печатью.
         </Text>
 
-        {action('Обновить состояние', () => void refresh())}
+        <PrintAction label="Обновить состояние" onPress={() => void refresh()} disabled={!!busy || loading}/>
 
         {loading && !locations.length && (
           <ActivityIndicator color={colors.primary}/>
@@ -380,23 +292,24 @@ export function PrintSettings() {
               </Text>
             )}
 
-            {updatePanel(location)}
+            <UpdatePanel
+              device={updates.find(item => item.device_id === location.device_id)}
+              updatedAt={updatedAt}
+              disabled={!!busy || loading}
+              confirming={updateConfirm === location.device_id}
+              onCheck={device => void sendUpdate(device, 'check')}
+              onInstall={device => void sendUpdate(device, 'install')}
+              onConfirm={setUpdateConfirm}
+            />
 
             <LabelSizeSettings
               locationId={location.id}
             />
 
             {!location.device_id
-              ? action(
-                  'Подключить компьютер',
-                  () => void connect(location)
-                )
+              ? <PrintAction label="Подключить компьютер" onPress={() => void connect(location)} disabled={!!busy || loading}/>
               : confirmId !== location.id
-                ? action(
-                    'Отключить устройство',
-                    () => setConfirmId(location.id),
-                    true
-                  )
+                ? <PrintAction label="Отключить устройство" onPress={() => setConfirmId(location.id)} disabled={!!busy || loading} danger/>
                 : <>
                     <Text style={{ color: colors.error }}>
                       Компьютер потеряет доступ к очереди.
@@ -405,16 +318,9 @@ export function PrintSettings() {
                       может продолжиться.
                     </Text>
 
-                    {action(
-                      'Подтвердить отключение',
-                      () => void disconnect(location),
-                      true
-                    )}
+                    <PrintAction label="Подтвердить отключение" onPress={() => void disconnect(location)} disabled={!!busy || loading} danger/>
 
-                    {action(
-                      'Отмена',
-                      () => setConfirmId('')
-                    )}
+                    <PrintAction label="Отмена" onPress={() => setConfirmId('')} disabled={!!busy || loading}/>
                   </>
             }
 
@@ -457,14 +363,84 @@ export function PrintSettings() {
                   Не передавайте код посторонним.
                 </Text>
 
-                {action(
-                  'Скрыть код',
-                  () => setPairing(null)
-                )}
+                <PrintAction label="Скрыть код" onPress={() => setPairing(null)} disabled={!!busy || loading}/>
               </View>
             )}
           </View>
         ))}
+      </>}
+    </View>
+  );
+}
+
+function PrintAction({ label, onPress, disabled, danger = false }: {
+  label: string; onPress: () => void; disabled: boolean; danger?: boolean;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+      style={{ padding: 11, borderWidth: 1, borderRadius: 8,
+        borderColor: danger ? colors.error : colors.primary,
+        alignItems: 'center', opacity: disabled ? 0.5 : 1 }}>
+      <Text style={{ color: danger ? colors.error : colors.primary, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const phaseNames: Record<string, string> = {
+  idle: 'Ожидает проверки', disabled: 'Автообновление выключено',
+  checking: 'Проверяет обновление', downloading: 'Скачивает обновление',
+  available: 'Доступна новая версия', up_to_date: 'Установлена актуальная версия',
+  waiting_print: 'Ожидает завершения печати', installing: 'Устанавливает обновление',
+  updated: 'Обновление успешно', failed: 'Ошибка обновления', rolled_back: 'Выполнен откат',
+};
+function UpdatePanel({ device, updatedAt, disabled, confirming, onCheck, onInstall, onConfirm }: {
+  device?: PrintUpdate; updatedAt: number; disabled: boolean; confirming: boolean;
+  onCheck: (device: PrintUpdate) => void; onInstall: (device: PrintUpdate) => void;
+  onConfirm: (id: string) => void;
+}) {
+  const { colors } = useAppTheme();
+  if (!device) return null;
+  const live = !!device.launcher_seen_at && updatedAt - new Date(device.launcher_seen_at).getTime() < 90000;
+  const pending = device.request_status === 'pending' || device.request_status === 'running';
+  const date = (value: string | null) => value
+    ? new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : '—';
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 10, gap: 7 }}>
+      <Text style={{ color: colors.text, fontWeight: '700' }}>
+        Служба печати · {device.device_name}
+      </Text>
+      <Text style={{ color: colors.text }}>Версия: {device.app_version ?? '—'}</Text>
+      <Text style={{ color: colors.muted }}>
+        Launcher: {device.launcher_version ?? 'не поддерживает управление'} · {live ? 'в сети' : 'не в сети'}
+      </Text>
+      <Text style={{ color: colors.muted }}>Связь Launcher: {date(device.launcher_seen_at)}</Text>
+      <Text style={{ color: colors.muted }}>Проверка обновлений: {date(device.checked_at)}</Text>
+      <Text style={{ color: colors.text }}>
+        {phaseNames[device.phase ?? ''] ?? 'Статус пока не получен'}
+        {device.target_version ? ' · ' + device.target_version : ''}
+      </Text>
+      {device.launcher_version && <Text style={{ color: colors.muted }}>
+        Автопроверка: {device.automatic_enabled ? 'включена' : 'выключена'}
+      </Text>}
+      {!!device.detail && <Text selectable style={{ color: colors.error }}>{device.detail}</Text>}
+      {pending && <Text style={{ color: colors.primary }}>
+        {device.request_status === 'pending' ? 'Команда отправлена, ожидает получения' : 'Команда выполняется'}
+      </Text>}
+      {device.request_status === 'expired' && <Text style={{ color: colors.error }}>
+        Время ожидания команды истекло. Проверьте связь Launcher.
+      </Text>}
+      {!live ? <Text style={{ color: colors.muted }}>
+        Для удалённого управления нужен запущенный Launcher 0.9.5 или новее.
+      </Text> : !pending && <>
+        <PrintAction label="Проверить обновления" onPress={() => onCheck(device)} disabled={disabled}/>
+        {confirming ? <>
+          <Text style={{ color: colors.muted }}>
+            Будет установлена только более новая подписанная версия после завершения печати.
+          </Text>
+          <PrintAction label="Подтвердить обновление" onPress={() => onInstall(device)} disabled={disabled}/>
+          <PrintAction label="Отмена" onPress={() => onConfirm('')} disabled={disabled}/>
+        </> : <PrintAction label="Обновить принудительно" onPress={() => onConfirm(device.device_id)} disabled={disabled}/>}
       </>}
     </View>
   );

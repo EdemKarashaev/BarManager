@@ -26,9 +26,17 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      - name: Lint updated UI
+        run: npx eslint src/components/print-settings.tsx src/lib/print-api.ts
+      - name: Typecheck
+        if: always()
+        run: npm run typecheck
+      - name: Test
+        if: always()
+        run: npm test
+      - name: Full repository lint
+        if: always()
+        run: npm run lint
   build:
     runs-on: windows-latest
 
