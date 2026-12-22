@@ -2,6 +2,7 @@ import { TransferSummary } from '@/components/transfers/summary';
 import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
+import { usePermissions } from '@/lib/permissions';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
@@ -60,16 +61,18 @@ const ARCHIVE_START = '2026-11-01T00:00:00+03:00';
 const ARCHIVE_END = '2026-12-01T00:00:00+03:00';
 const TRANSFER_COLUMNS = 'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment';
 
-async function loadArchivedTransfers(): Promise<Transfer[]> {
+async function loadTransferPages(archive: boolean): Promise<Transfer[]> {
   const pageSize = 200;
   const transfers: Transfer[] = [];
 
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
+    const query = supabase
       .from('inventory_transfers')
-      .select(TRANSFER_COLUMNS)
-      .gte('created_at', ARCHIVE_START)
-      .lt('created_at', ARCHIVE_END)
+      .select(TRANSFER_COLUMNS);
+    const { data, error } = await (archive
+      ? query.gte('created_at', ARCHIVE_START).lt('created_at', ARCHIVE_END)
+      : query.or(`created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
+        .not('status', 'in', '(completed,cancelled)'))
       .order('created_at', { ascending: false })
       .order('id')
       .range(offset, offset + pageSize - 1);
@@ -84,6 +87,8 @@ async function loadArchivedTransfers(): Promise<Transfer[]> {
 
 export default function TransfersScreen() {
   const { appearance: bmMode } = useAppTheme();
+  const { canManage } = usePermissions();
+  const canEditTransfers = canManage('transfers');
   const C = getThemeC(bmMode);
   const styles = getThemestyles(bmMode);
 
@@ -111,16 +116,18 @@ export default function TransfersScreen() {
       const user = userResult.data.user;
       if (!user) throw new Error('Необходимо войти в приложение');
 
-      const [transferResult, archive, locationResult, accessResult] =
+      const [closedResult, openTransfers, archive, locationResult, accessResult, staffLocationResult, adminResult] =
         await Promise.all([
           supabase
             .from('inventory_transfers')
             .select(TRANSFER_COLUMNS)
             .or(`created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
+            .in('status', ['completed', 'cancelled'])
             .order('created_at', { ascending: false })
             .limit(200),
 
-          loadArchivedTransfers(),
+          loadTransferPages(false),
+          loadTransferPages(true),
 
           supabase
             .from('order_locations')
@@ -130,26 +137,31 @@ export default function TransfersScreen() {
             .from('order_user_access')
             .select('location_id')
             .eq('user_id', user.id),
+
+          supabase.from('staff_locations').select('location_id').eq('user_id', user.id),
+          supabase.rpc('is_inventory_admin'),
         ]);
 
-      if (transferResult.error) throw transferResult.error;
+      if (closedResult.error) throw closedResult.error;
       if (locationResult.error) throw locationResult.error;
       if (accessResult.error) throw accessResult.error;
-
-      const adminResult = await supabase.rpc('is_inventory_admin');
-
+      if (staffLocationResult.error) throw staffLocationResult.error;
       if (adminResult.error) {
         throw adminResult.error;
       }
 
       setIsAdmin(adminResult.data === true);
       setUserId(user.id);
-      setTransfers((transferResult.data ?? []) as Transfer[]);
+      const closed = (closedResult.data ?? []) as Transfer[];
+      const closedIds = new Set(closed.map(item => item.id));
+      setTransfers([...openTransfers.filter(item => !closedIds.has(item.id)), ...closed]);
       setArchivedTransfers(archive);
       setLocations((locationResult.data ?? []) as Location[]);
-      setMyLocations(
-        (accessResult.data ?? []).map((item) => item.location_id)
-      );
+      const orderLocations = (accessResult.data ?? []).map(item => item.location_id);
+      setMyLocations([...new Set([
+        ...orderLocations,
+        ...(staffLocationResult.data ?? []).map(item => item.location_id),
+      ])]);
     } catch (e: unknown) {
   console.error('TRANSFERS LOAD ERROR:', e);
 
@@ -267,14 +279,14 @@ export default function TransfersScreen() {
         Перемещения товаров между ресторанами
       </Text>
 
-      <Pressable
+      {canEditTransfers && <Pressable
         style={styles.createButton}
         onPress={() => router.push('/transfers/create')}
       >
         <Text style={styles.buttonText}>
           + Создать перемещение
         </Text>
-      </Pressable>
+      </Pressable>}
 
       <Pressable
         accessibilityRole="button"
@@ -354,7 +366,7 @@ export default function TransfersScreen() {
                 </View>
 
                 <Text style={styles.date}>
-                  {formatDate(transfer.created_at)}
+                  {formatDate(transfer.sent_at ?? transfer.created_at)}
                 </Text>
 
                 {transfer.sender_comment ? (
@@ -376,20 +388,22 @@ export default function TransfersScreen() {
                   </Text>
                 </View>
 
-                {((tab === 'incoming' && transfer.status === 'pending_receipt' &&
-                  myLocations.includes(transfer.to_location_id)) ||
-                  (tab === 'outgoing' && transfer.status === 'pending_sender' && transfer.created_by === userId)) && (
+                {(tab === 'incoming' ||
+                  (canEditTransfers && tab === 'outgoing' && transfer.status === 'pending_sender' && transfer.created_by === userId)) && (
                   <Pressable
                     style={styles.sendButton}
                     onPress={() => router.push({ pathname: '/transfers/[id]', params: { id: transfer.id } })}
                   >
                     <Text style={styles.buttonText}>
-                      {transfer.status === 'pending_sender' ? 'Согласовать количество' : 'Открыть приёмку'}
+                    {tab === 'outgoing' ? 'Согласовать количество'
+                      : canEditTransfers && transfer.status === 'pending_receipt' && myLocations.includes(transfer.to_location_id)
+                        ? 'Открыть приёмку'
+                        : 'Открыть перемещение'}
                     </Text>
                   </Pressable>
                 )}
 
-                {transfer.status === 'draft' &&
+                {canEditTransfers && transfer.status === 'draft' &&
                   transfer.created_by === userId && (
                     <Pressable
                       disabled={sendingId !== null}
