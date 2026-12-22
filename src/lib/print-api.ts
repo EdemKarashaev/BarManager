@@ -123,6 +123,17 @@ export function fetchPrintJob(jobId: string) {
   });
 }
 
+export function canRetryPrint(status: PrintStatus | undefined) {
+  return status === 'failed' || status === 'expired' || status === 'uncertain';
+}
+
+export async function verifyPrintRetry(jobId: string) {
+  const job = await fetchPrintJob(jobId);
+  if (!canRetryPrint(job.status)) {
+    throw new Error('Повторная печать доступна после остановки задания из-за ошибки.');
+  }
+}
+
 export function createPrintPairing(locationId: string) {
   return rpc<PrintPairing>('bm_print_create_pairing', {
     p_location_id: locationId,

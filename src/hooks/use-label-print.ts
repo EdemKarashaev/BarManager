@@ -9,8 +9,10 @@ import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
+  canRetryPrint,
   enqueuePrint,
   fetchPrintJob,
+  verifyPrintRetry,
   type PrintJob,
   type PrintLabelData,
 } from '@/lib/print-api';
@@ -249,7 +251,7 @@ export function useLabelPrint(userId: string | null) {
     }
   }, [userId, ready]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (retryJobId?: string) => {
     if (
       !userId ||
       !ready ||
@@ -259,7 +261,9 @@ export function useLabelPrint(userId: string | null) {
     ) return;
 
     const revision = generation.current;
-    const record = saved.current;
+    let record = saved.current;
+
+    if (retryJobId && (record.job?.job_id !== retryJobId || !canRetryPrint(record.job.status))) return;
 
     const valid = () =>
       currentUser.current === userId &&
@@ -270,6 +274,19 @@ export function useLabelPrint(userId: string | null) {
     setError('');
 
     try {
+      if (retryJobId) {
+        await verifyPrintRetry(retryJobId);
+        if (!valid()) return;
+
+        // Use the previous job ID as the new request ID so repeated attempts enqueue just once.
+        record = { ...record, request: { ...record.request, id: retryJobId }, job: null };
+        await AsyncStorage.setItem(storageKey(userId), JSON.stringify(record));
+        if (!valid()) return;
+
+        saved.current = record;
+        setJob(null);
+      }
+
       const result = record.job
         ? await fetchPrintJob(record.job.job_id)
         : await enqueuePrint(
@@ -279,11 +296,11 @@ export function useLabelPrint(userId: string | null) {
             record.request.copies,
           );
 
-      record.job = result;
-
+      const updatedRecord = { ...record, job: result };
+      if (valid()) saved.current = updatedRecord;
       await AsyncStorage.setItem(
         storageKey(userId),
-        JSON.stringify(record),
+        JSON.stringify(updatedRecord),
       );
 
       if (result.status === 'submitted') {
