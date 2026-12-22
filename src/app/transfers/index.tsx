@@ -283,7 +283,12 @@ export default function TransfersScreen() {
       >
         <Text style={styles.summaryButtonText}>Сводная таблица</Text>
       </Pressable>
-      {summaryOpen && <TransferSummary onClose={() => setSummaryOpen(false)} />}
+      {summaryOpen && (
+        <TransferSummary
+          matrixLocations={isAdmin ? locations : undefined}
+          onClose={() => setSummaryOpen(false)}
+        />
+      )}
 
       <View style={styles.tabs}>
         {(
