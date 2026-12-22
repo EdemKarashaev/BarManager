@@ -381,6 +381,7 @@ export default function HomeScreen() {
 
     if (route === 'ttk') { setDropdownOpen(false); router.push('/recipes'); return; }
     if (route === 'info') { setDropdownOpen(false); router.push('/info'); return; }
+    if (route === 'encyclopedia') { setDropdownOpen(false); router.push('/encyclopedia'); return; }
     if (route === 'transfers') {
       setActiveSection(null);
       setDropdownOpen(false);
