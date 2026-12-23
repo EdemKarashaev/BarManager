@@ -32,17 +32,17 @@ export function OrderCycleHistory({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
+  const [previousSelection, setPreviousSelection] = useState({ cycle, isAdmin });
+  if (previousSelection.cycle !== cycle || previousSelection.isAdmin !== isAdmin) {
+    setPreviousSelection({ cycle, isAdmin });
     setOrders([]);
     setError('');
+    setLoading(!!cycle);
+  }
 
-    if (!cycle) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
+  useEffect(() => {
+    if (!cycle) return;
+    let active = true;
 
     const request = isAdmin
       ? fetchCycleDashboard(cycle.id)

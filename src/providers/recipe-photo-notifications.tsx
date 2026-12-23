@@ -63,9 +63,13 @@ export function RecipePhotoNotificationsProvider({
   const refreshRef =
     useRef<() => Promise<void>>(async () => {});
 
-  useEffect(() => {
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (previousScope !== scope) {
+    setPreviousScope(scope);
     setState(null);
+  }
 
+  useEffect(() => {
     if (!userId || !scope) return;
 
     let active = true;

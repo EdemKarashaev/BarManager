@@ -5,14 +5,41 @@ on:
   push:
     branches:
       - main
+      - fix/print-service-0.9.3
+      - feature/print-service-auto-update
+      - fix/print-service-0.9.5-label-spacing
+      - fix/print-service-0.9.5-remote-control
     paths:
       - 'print-service/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/print-service.yml'
 
 permissions:
   contents: read
 
 jobs:
+  app-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Lint updated UI
+        run: npx eslint src/components/print-settings.tsx src/lib/print-api.ts
+      - name: Typecheck
+        if: always()
+        run: npm run typecheck
+      - name: Test
+        if: always()
+        run: npm test
+      - name: Full repository lint
+        if: always()
+        run: npm run lint
   build:
     runs-on: windows-latest
 
@@ -47,11 +74,17 @@ jobs:
             throw "Label preview was not generated"
           }
 
+          & ./print-service-output/BarManager.PrintService.exe --preview print-service/samples/label-milk-punch.json preview-output/label-milk-punch.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path preview-output/label-milk-punch.png)) {
+            throw "Milk Punch regression preview was not generated"
+          }
+
       - name: Upload label preview
         uses: actions/upload-artifact@v4
         with:
           name: BarManager-Label-Preview
-          path: preview-output/label.png
+          path: preview-output/*.png
           retention-days: 30
           if-no-files-found: error
 
@@ -61,3 +94,113 @@ jobs:
           name: BarManager-PrintService-Windows
           path: print-service-output/
           retention-days: 30
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "./print-service-output/BarManager.PrintService.exe"
+          $version = (Get-Item $exe).VersionInfo
+          $expected = "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart)"
+
+          & $exe --self-test $expected
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Executable self-test failed"
+          }
+
+      - name: Create signed update package
+        shell: pwsh
+        env:
+          PRINT_UPDATE_SIGNING_KEY: ${{ secrets.PRINT_UPDATE_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if ([string]::IsNullOrWhiteSpace($env:PRINT_UPDATE_SIGNING_KEY)) {
+            throw "PRINT_UPDATE_SIGNING_KEY is missing"
+          }
+
+          $folder = "signed-update"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+
+          $exe = "BarManager.PrintService.exe"
+
+          Copy-Item "print-service-output/$exe" "$folder/$exe"
+
+          $file = Get-Item "$folder/$exe"
+          $info = $file.VersionInfo
+
+          $version = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+
+          $manifest = [ordered]@{
+            version = $version
+            sha256 = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            size = $file.Length
+            file = $exe
+          }
+
+          $json = $manifest | ConvertTo-Json -Compress
+
+          $manifestPath = Join-Path (Get-Location) "$folder/manifest.json"
+
+          [System.IO.File]::WriteAllText(
+            $manifestPath,
+            $json,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+          $rsa = [System.Security.Cryptography.RSA]::Create()
+          $public = [System.Security.Cryptography.RSA]::Create()
+
+          try {
+            $rsa.ImportFromPem($env:PRINT_UPDATE_SIGNING_KEY)
+
+            if ($rsa.KeySize -ne 3072) {
+              throw "Unexpected signing key size"
+            }
+
+            $publicPem = Get-Content `
+              "print-service/BarManager.PrintService/UpdatePublicKey.pem" `
+              -Raw
+
+            $public.ImportFromPem($publicPem)
+
+            $bytes = [System.IO.File]::ReadAllBytes($manifestPath)
+
+            $signature = $rsa.SignData(
+              $bytes,
+              [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+              [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+            )
+
+            $valid = $public.VerifyData(
+              $bytes,
+              $signature,
+              [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+              [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+            )
+
+            if (!$valid) {
+              throw "Signing key does not match embedded public key"
+            }
+
+            [System.IO.File]::WriteAllBytes(
+              (Join-Path (Get-Location) "$folder/manifest.sig"),
+              $signature
+            )
+
+            Write-Host "Signature verification successful"
+            Write-Host "Package version: $version"
+          }
+          finally {
+            $rsa.Dispose()
+            $public.Dispose()
+            Remove-Item Env:PRINT_UPDATE_SIGNING_KEY -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload signed update package
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarManager-PrintService-Signed
+          path: signed-update/
+          retention-days: 30
+          if-no-files-found: error

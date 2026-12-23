@@ -30,7 +30,14 @@ internal static class StartupManager
             ?? throw new InvalidOperationException(
                 "Не удалось запустить PowerShell.");
 
-        process.WaitForExit();
+        if (!process.WaitForExit(90000))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(10000);
+
+            throw new TimeoutException(
+                "Превышено время выполнения PowerShell.");
+        }
 
         if (process.ExitCode != 0)
         {
@@ -64,6 +71,26 @@ internal static class StartupManager
             ?? throw new InvalidOperationException(
                 "Не удалось определить путь программы.");
 
+        if (!string.Equals(
+            Path.GetFileName(exe),
+            "BarManager.PrintService.exe",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Имя программы должно быть BarManager.PrintService.exe.");
+        }
+
+        string launcher = Path.Combine(
+            Path.GetDirectoryName(exe)!,
+            "BarManager.PrintLauncher.exe");
+
+        if (!string.Equals(
+            exe, launcher,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            File.Copy(exe, launcher, overwrite: true);
+        }
+
         string user = WindowsIdentity.GetCurrent().Name;
 
         Execute($$"""
@@ -72,8 +99,8 @@ internal static class StartupManager
             $user = {{Quote(user)}}
 
             $action = New-ScheduledTaskAction `
-                -Execute {{Quote(exe)}} `
-                -Argument '--background'
+                -Execute {{Quote(launcher)}} `
+                -Argument '--supervisor'
 
             $trigger = New-ScheduledTaskTrigger `
                 -AtLogOn -User $user
@@ -112,6 +139,32 @@ internal static class StartupManager
             """);
 
         Console.WriteLine("Запуск фоновой печати запрошен.");
+    }
+
+    public static void WaitUntilStopped()
+    {
+        Execute($$"""
+            $ErrorActionPreference = 'Stop'
+            $name = {{Quote(TaskName)}}
+            $deadline = (Get-Date).AddSeconds(60)
+
+            do {
+                $task = Get-ScheduledTask -TaskName $name
+
+                if ($task.State -eq 'Ready') {
+                    return
+                }
+
+                if ($task.State -eq 'Disabled') {
+                    throw 'Автозапуск отключён.'
+                }
+
+                Start-Sleep -Milliseconds 500
+
+            } while ((Get-Date) -lt $deadline)
+
+            throw 'Задача не завершилась вовремя.'
+            """);
     }
 
     public static void Stop()

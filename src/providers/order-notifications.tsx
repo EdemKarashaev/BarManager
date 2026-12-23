@@ -83,9 +83,14 @@ function NotificationSession({
   const refreshRef =
     useRef<() => Promise<void>>(async () => {});
 
-  useEffect(() => {
+  const [previousUser, setPreviousUser] = useState(userId);
+  if (previousUser !== userId) {
+    setPreviousUser(userId);
     setState(null);
     setVisible(false);
+  }
+
+  useEffect(() => {
     seen.current.clear();
 
     if (!userId) return;

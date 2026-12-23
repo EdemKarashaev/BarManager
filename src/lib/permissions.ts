@@ -38,11 +38,14 @@ export function PermissionsProvider(
     cached: boolean;
   } | null>(null);
 
+  const [previousKey, setPreviousKey] = useState(key);
+  if (previousKey !== key) {
+    setPreviousKey(key);
+    setResult(null);
+  }
+
   useEffect(() => {
-    if (!key) {
-      setResult(null);
-      return;
-    }
+    if (!key) return;
 
     let alive = true;
     let busy = false;

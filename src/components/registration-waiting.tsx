@@ -33,7 +33,9 @@ export function RegistrationWaiting() {
 
   const refresh = useRef<() => void>(() => {});
   const retryRef = useRef(retry);
-  retryRef.current = retry;
+  useEffect(() => {
+    retryRef.current = retry;
+  }, [retry]);
 
   const userId = session?.user.id;
 

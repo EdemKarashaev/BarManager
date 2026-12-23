@@ -126,34 +126,6 @@ export function OrderCycleManager({
     }
   }
 
-  function button(
-    title: string,
-    action: () => void,
-    blocked = false,
-  ) {
-    return (
-      <Pressable
-        disabled={locked || blocked}
-        onPress={action}
-        style={{
-          padding: 12,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.surface,
-          opacity: locked || blocked ? 0.45 : 1,
-        }}
-      >
-        <Text style={{
-          color: colors.accent,
-          textAlign: 'center',
-          fontWeight: '600',
-        }}>
-          {title}
-        </Text>
-      </Pressable>
-    );
-  }
 
   return (
     <View style={{
@@ -180,14 +152,10 @@ export function OrderCycleManager({
         onSelect={onSelect}
       />
 
-      {button('+ Создать дополнительный заказ',
-        () => start('create'), !!mode)}
+      <CycleButton title="+ Создать дополнительный заказ" action={() => start('create')} blocked={!!mode} locked={locked} />
 
-      {button('Изменить дату проверки',
-        () => start('edit'),
-        !!mode || !selected ||
-        !['planned', 'open'].includes(selected.status) ||
-        !!selected.checked_at)}
+      <CycleButton title="Изменить дату проверки" action={() => start('edit')} locked={locked}
+        blocked={!!mode || !selected || !['planned', 'open'].includes(selected.status) || !!selected.checked_at} />
 
       {mode && (
         <View style={{ gap: 8 }}>
@@ -227,10 +195,9 @@ export function OrderCycleManager({
             maxLength={5}
           />
 
-          {button(saving ? 'Сохранение…' : 'Сохранить',
-            () => void save())}
+          <CycleButton title={saving ? 'Сохранение…' : 'Сохранить'} action={() => void save()} locked={locked} />
 
-          {button('Отмена', () => setMode(null))}
+          <CycleButton title="Отмена" action={() => setMode(null)} locked={locked} />
         </View>
       )}
 
@@ -249,3 +216,32 @@ export function OrderCycleManager({
     </View>
   );
 }
+
+function CycleButton({ title, action, blocked = false, locked }: {
+  title: string; action: () => void; blocked?: boolean; locked: boolean;
+}) {
+    const { colors } = useAppTheme();
+    return (
+      <Pressable
+        disabled={locked || blocked}
+        onPress={action}
+        style={{
+          padding: 12,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          opacity: locked || blocked ? 0.45 : 1,
+        }}
+      >
+        <Text style={{
+          color: colors.accent,
+          textAlign: 'center',
+          fontWeight: '600',
+        }}>
+          {title}
+        </Text>
+      </Pressable>
+    );
+  }
+

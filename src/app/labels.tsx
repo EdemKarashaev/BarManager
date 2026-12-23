@@ -223,6 +223,12 @@ export default function LabelsScreen() {
     () => manufacturedDateFields(new Date())
   );
 
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const madeAt = parseManufacturedDate(
     withoutDates ? manufacturedDateFields(new Date()).date : madeFields.date,
     withoutDates ? manufacturedDateFields(new Date()).time : madeFields.time
@@ -1346,7 +1352,7 @@ export default function LabelsScreen() {
                 style={inputStyle}
               />
 
-              {!!madeAt && madeAt.getTime() > Date.now() && (
+              {!!madeAt && madeAt.getTime() > now && (
                 <Text style={{ color: colors.muted }}>
                   Указана будущая дата изготовления.
                 </Text>
@@ -1469,7 +1475,7 @@ export default function LabelsScreen() {
         )}
         {!bulkRunning && (bulkResetConfirm ? <>
           <Text style={{color:colors.error}}>Сбросить сохранённую партию? Уже переданные Windows этикетки могут быть напечатаны. Проверьте их перед новой печатью.</Text>
-          {chip('Подтвердить сброс', false, () => void resetStoppedBulk())}
+          <Pressable accessibilityRole="button" onPress={() => void resetStoppedBulk()} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}><Text style={{ color: colors.text }}>Подтвердить сброс</Text></Pressable>
           {chip('Назад', false, () => setBulkResetConfirm(false))}
         </> : chip('Сбросить остановленное задание', false, () => setBulkResetConfirm(true)))}
         {bulkInvalid.length > 0 && <Text style={{color:colors.error}}>Проверьте выбранные позиции: {bulkInvalid.length}</Text>}
