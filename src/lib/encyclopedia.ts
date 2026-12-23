@@ -1,3 +1,5 @@
+import { articleDetails } from './encyclopedia-details.ts';
+
 export const categories = [
   { id: 'basics', title: 'Основы барного мастерства', icon: '🥄', description: 'Инвентарь, техники, лёд и баланс' },
   { id: 'spirits', title: 'Алкоголь от А до Я', icon: '🥃', description: 'Сырьё, стили и характер напитков' },
@@ -10,15 +12,14 @@ export const categories = [
 ] as const;
 export type CategoryId = typeof categories[number]['id'];
 export type Level = 'Base' | 'Professional' | 'Expert';
-export type Book = { title: string; author: string; url: string };
-export const books = {
-  technique: { title: 'The Bar Book', author: 'Jeffrey Morgenthaler', url: 'https://www.chroniclebooks.com/products/the-bar-book' },
-  codex: { title: 'Cocktail Codex', author: 'Alex Day, Nick Fauchald, David Kaplan', url: 'https://www.deathandcompanymarket.com/products/cocktail-codex' },
-  science: { title: 'Liquid Intelligence', author: 'Dave Arnold', url: 'https://wwnorton.co.uk/books/9780393089035-liquid-intelligence' },
-  manual: { title: 'Meehan’s Bartender Manual', author: 'Jim Meehan', url: 'https://www.penguinrandomhouse.com/books/249859/meehans-bartender-manual-by-jim-meehan/' },
-  flavor: { title: 'The Flavor Bible', author: 'Karen Page, Andrew Dornenburg', url: 'https://www.hachettebookgroup.com/titles/andrew-dornenburg/the-flavor-bible/9780316039840/' },
-  coffee: { title: 'The World Atlas of Coffee', author: 'James Hoffmann', url: 'https://www.theworldatlasofcoffee.com/the-book' },
-  history: { title: 'The Bar-Tender’s Guide (1887)', author: 'Jerry Thomas', url: 'https://www.loc.gov/item/07000656/' },
+type Book = { title: string; author: string };
+const books = {
+  technique: { title: 'The Bar Book', author: 'Jeffrey Morgenthaler' },
+  codex: { title: 'Cocktail Codex', author: 'Alex Day, Nick Fauchald, David Kaplan' },
+  science: { title: 'Liquid Intelligence', author: 'Dave Arnold' },
+  manual: { title: 'Meehan’s Bartender Manual', author: 'Jim Meehan' },
+  flavor: { title: 'The Flavor Bible', author: 'Karen Page, Andrew Dornenburg' },
+  coffee: { title: 'The World Atlas of Coffee', author: 'James Hoffmann' },
 } satisfies Record<string, Book>;
 export type RecipeReference = { title: string; aliases?: readonly string[]; application: string };
 export type Article = {
@@ -27,9 +28,8 @@ export type Article = {
   source: Book; sourceNote: string; quote?: { original: string; translation: string };
   recipes: readonly RecipeReference[];
   practice: string; errors: readonly string[];
-  quiz: { question: string; options: readonly string[]; correct: number; explanation: string };
 };
-export const articles: readonly Article[] = [
+const coreArticles: readonly Article[] = [
   {
     id: 'methods', category: 'basics', title: 'Shake, Stir и Build', level: 'Base', minutes: 4,
     summary: 'Почему способ смешивания меняет вкус, температуру и текстуру.',
@@ -42,7 +42,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Негрони', application: 'Пример Stir.' }, { title: 'Личи Физ', application: 'Пример Shake по нашей ТТК.' }, { title: 'Босфорд тоник', application: 'Пример Build.' }, { title: 'Апероль', aliases: ['Апероль Шприц', 'Апероль Спритц'], application: 'Сборка и сохранение газа.' }],
     practice: 'Приготовь по ТТК один напиток методом Shake и один методом Stir. Сравни прозрачность и текстуру сразу после подачи.',
     errors: ['Использовать один метод для всех напитков.', 'Взбивать газированный компонент в закрытом шейкере.', 'Менять технологию без согласования с действующей ТТК.'],
-    quiz: { question: 'Почему Негрони обычно перемешивают, а не взбивают?', options: ['Чтобы сохранить более гладкую, неаэрированную текстуру', 'Чтобы напиток не охлаждался', 'Чтобы увеличить крепость'], correct: 0, explanation: 'Stir охлаждает и разбавляет напиток без интенсивной аэрации.' },
   },
   {
     id: 'ice', category: 'basics', title: 'Лёд — полноценный ингредиент', level: 'Base', minutes: 4,
@@ -56,7 +55,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Негрони', application: 'Сравни лёд для смешивания и для подачи.' }, { title: 'Клубничная палома', application: 'Сравни охлаждение при шейке и подаче в хайболе.' }],
     practice: 'Сравни одинаковый объём воды с крупным кубом и крашем: наблюдай температуру и разбавление через одинаковое время.',
     errors: ['Использовать подтаявший лёд как сухой.', 'Хранить пищевой лёд рядом с загрязнёнными предметами.', 'Игнорировать разбавление.'],
-    quiz: { question: 'Какую роль играет тающий лёд?', options: ['Только украшает', 'Охлаждает и разбавляет', 'Повышает крепость'], correct: 1, explanation: 'Таяние льда поглощает тепло и добавляет воду.' },
   },
   {
     id: 'taste', category: 'basics', title: 'Баланс сладкого и кислого', level: 'Professional', minutes: 5,
@@ -69,7 +67,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Клубничная палома', application: 'Оцени фруктовый профиль и баланс по ТТК.' }, { title: 'Манго-лайм', application: 'Фруктовая сладость и кислотность.' }, { title: 'Маракуйя Базилик', application: 'Сочетание фруктов и трав.' }, { title: 'Дынный дайкири', application: 'Исторический учебный пример.' }],
     practice: 'На учебной дегустации сравни образцы с разной концентрацией сахара и кислоты, не изменяя действующую ТТК для гостя.',
     errors: ['Считать кислый вкус показателем pH.', 'Исправлять дисбаланс только сахаром.', 'Оценивать вкус только по запаху.'],
-    quiz: { question: 'Что делать, если сырьё заметно изменило вкус напитка?', options: ['Самостоятельно переписать ТТК', 'Проверить сырьё и сообщить старшему бармену', 'Всегда добавить сироп'], correct: 1, explanation: 'Важна стабильность результата и согласованный контроль качества.' },
   },
   {
     id: 'gin', category: 'spirits', title: 'Джин: можжевельник, цитрус и ботаника', level: 'Professional', minutes: 4,
@@ -82,7 +79,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Джин барбарис п/ф', application: 'Вкусовая инфузия джина.' }, { title: 'Босфорд тоник', application: 'Сравни характер основы и тоника.' }, { title: 'Негрони', application: 'Сочетание джина, вермута и биттера.' }],
     practice: 'Опиши аромат используемого в ресторане джина тремя понятными гостю словами.',
     errors: ['Описывать все джины одинаково.', 'Путать крепость и ароматическую интенсивность.'],
-    quiz: { question: 'Какой аромат является определяющим для джина?', options: ['Карамель', 'Можжевельник', 'Какао'], correct: 1, explanation: 'Можжевельник задаёт характерный профиль джина.' },
   },
   {
     id: 'families', category: 'cocktails', title: 'Коктейльные семейства', level: 'Professional', minutes: 5,
@@ -96,7 +92,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Май Тай', application: 'Сравни кислую, сладкую и крепкую части по ТТК.' }, { title: 'Клубничная палома', application: 'Соотнеси структуру с семействами highball и sour.' }, { title: 'Дынный дайкири', application: 'Исторический пример вариации Daiquiri.' }, { title: 'Негрони', application: 'Пример крепкого ароматического коктейля.' }],
     practice: 'Возьми две ТТК из списка и выдели функцию каждого компонента.',
     errors: ['Считать семейства жёсткими правилами.', 'Заменять активные ТТК теоретическими рецептами из книги.'],
-    quiz: { question: 'Зачем изучать коктейльные формулы?', options: ['Чтобы не читать действующие ТТК', 'Чтобы понять функцию каждого ингредиента', 'Чтобы все напитки были одинаковыми'], correct: 1, explanation: 'Формула помогает понимать баланс и логику вариаций.' },
   },
   {
     id: 'negroni', category: 'cocktails', title: 'Негрони: горечь, сладость и аромат', level: 'Base', minutes: 4,
@@ -109,7 +104,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Негрони', application: 'Классическая ТТК.' }, { title: 'Зимний Негрони', application: 'Сезонная вариация; доступна только при наличии в доступном каталоге.' }],
     practice: 'Подготовь одно предложение о Негрони для гостя, впервые пробующего горькие коктейли.',
     errors: ['Не учитывать разбавление.', 'Скрывать горечь и крепость в описании.', 'Заменять ингредиенты без согласования.'],
-    quiz: { question: 'Какое описание лучше подходит Негрони?', options: ['Молочный и сливочный', 'Горько-сладкий и травяной', 'Нейтральный и негазированный лимонад'], correct: 1, explanation: 'Биттер, вермут и джин определяют насыщенный аромат и горько-сладкий характер.' },
   },
   {
     id: 'milk-punch', category: 'lab', title: 'Milk Punch: искусство осветления', level: 'Expert', minutes: 5,
@@ -123,7 +117,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Настойка Клубника МилкПанч', aliases: ['Клубника МилкПанч', 'Клубника Милк Панч', 'Клубничный милк панч', 'Клубника МилкПанч ПФ', 'Клубника МилкПанч П/Ф'], application: 'Наш пример молочного осветления.' }, { title: 'Лимонный флер', application: 'Пример подачи готовой осветлённой основы.' }],
     practice: 'Вместе со старшим барменом запиши наблюдения за помутнением и фильтрацией при приготовлении по ТТК.',
     errors: ['Разрушать сформировавшийся фильтрующий слой.', 'Определять срок годности по прозрачности.', 'Убирать информацию о молочном аллергене.'],
-    quiz: { question: 'Можно ли считать осветлённый молочный панч безмолочным?', options: ['Да, он прозрачный', 'Нет, молочные аллергены могут сохраняться', 'Да, если добавить лёд'], correct: 1, explanation: 'Осветление не доказывает отсутствие молочных аллергенов.' },
   },
   {
     id: 'infusions', category: 'lab', title: 'Настойки и инфузии', level: 'Professional', minutes: 5,
@@ -136,7 +129,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Настойка киви-щавель', application: 'Инфузия фруктов и последующее смешивание с другими компонентами.' }, { title: 'Настойка черная смородина-базилик', application: 'Ягодно-травяной профиль.' }, { title: 'Джин барбарис п/ф', application: 'Инфузия на основе джина.' }],
     practice: 'Сравни аромат двух утверждённых настоек и проверь их этикетки.',
     errors: ['Настаивать без контроля времени.', 'Менять сырьё без уточнения ТТК.', 'Считать наличие спирта гарантией неограниченного хранения.'],
-    quiz: { question: 'Что обязательно для воспроизводимой инфузии?', options: ['Записать время, сырьё и объёмы', 'Только оценить цвет', 'Каждый раз увеличить выдержку'], correct: 0, explanation: 'Фиксация параметров помогает повторять результат от партии к партии.' },
   },
   {
     id: 'coffee', category: 'coffee', title: 'Кофе: путь от зерна до чашки', level: 'Base', minutes: 5,
@@ -147,10 +139,9 @@ export const articles: readonly Article[] = [
       { title: 'Молочная текстура', text: 'Для молочных напитков важны однородность, температура и рецепт. Уточняй допустимые альтернативы и аллергены у гостя.' },
     ],
     source: books.coffee, sourceNote: 'Происхождение, обработка, обжарка и приготовление кофе.',
-    recipes: [{ title: 'Эспрессо', application: 'Основная кофейная ТТК.' }, { title: 'Капучино средний/Капучино средний на альтернативном молоке', application: 'Эспрессо и молочная текстура.' }, { title: 'Раф в ассортименте', application: 'Вариации кофейного напитка.' }],
+    recipes: [{ title: 'Эспрессо', application: 'Основная кофейная ТТК.' }, { title: 'Американо', application: 'Разница профиля после разбавления.' }, { title: 'Капучино средний/Капучино средний на альтернативном молоке', application: 'Эспрессо и молочная текстура.' }, { title: 'Раф в ассортименте', application: 'Вариации кофейного напитка.' }],
     practice: 'Проведи сенсорную оценку эспрессо вместе со старшим барменом по утверждённым параметрам станции.',
     errors: ['Менять сразу все параметры.', 'Путать горечь и крепость.', 'Игнорировать чистоту оборудования.'],
-    quiz: { question: 'Что влияет на экстракцию?', options: ['Только цвет чашки', 'Помол, температура, время и выход', 'Только название страны'], correct: 1, explanation: 'Вкус определяется совокупностью параметров приготовления и сырья.' },
   },
   {
     id: 'carbonation', category: 'coffee', title: 'Лимонады и карбонизация', level: 'Professional', minutes: 4,
@@ -163,7 +154,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Маракуйя Базилик', application: 'Травы, фруктовая основа и газ.' }, { title: 'Лимонад Мандарин-КремSoda', application: 'Наше зимнее сезонное предложение.' }, { title: 'Эспрессо-тоник', application: 'Сочетание кофе и газированного тоника.' }],
     practice: 'Сравни газированный напиток после аккуратного и интенсивного перемешивания.',
     errors: ['Взбивать газировку в закрытом шейкере.', 'Использовать тёплую газированную воду вместо предусмотренной ТТК.', 'Называть напиток безалкогольным, не проверив ингредиенты.'],
-    quiz: { question: 'Что помогает сохранить пузырьки?', options: ['Холодная газированная вода и аккуратное смешивание', 'Активный шейк', 'Нагревание'], correct: 0, explanation: 'Холод и деликатное смешивание уменьшают потерю растворённого газа.' },
   },
   {
     id: 'fermentation', category: 'wine', title: 'Вино, пиво и сидр: три разных основы', level: 'Base', minutes: 4,
@@ -173,10 +163,9 @@ export const articles: readonly Article[] = [
       { title: 'Вкус и подача', text: 'Оцени кислотность, сладость, горечь, аромат, тело и карбонизацию. Проверяй фактический стиль, крепость, состав и рекомендованную подачу по барной спецификации и этикетке.' },
     ],
     source: books.manual, sourceNote: 'Общий справочник по барным ингредиентам и напиткам; определения и учебный комментарий составлены самостоятельно.',
-    recipes: [{ title: 'Апероль', aliases: ['Апероль Шприц', 'Апероль Спритц'], application: 'Игристое как компонент коктейля.' }],
+    recipes: [{ title: 'Апероль', aliases: ['Апероль Шприц', 'Апероль Спритц'], application: 'Игристое как компонент коктейля.' }, { title: 'Лимончелло спритц', application: 'Другой пример коктейля с игристым.' }],
     practice: 'Составь короткие описания двух фактических позиций пива или сидра из действующей барной карты.',
     errors: ['Путать стиль со страной производства.', 'Обещать отсутствие сахара или аллергенов без проверки.', 'Считать все игристые вина одинаковыми.'],
-    quiz: { question: 'Какое сырьё является традиционной основой сидра?', options: ['Яблочный сок', 'Дистиллированный джин', 'Кофейное зерно'], correct: 0, explanation: 'Традиционный сидр — продукт брожения яблочного сока.' },
   },
   {
     id: 'guest', category: 'service', title: 'Как рекомендовать напиток гостю', level: 'Base', minutes: 4,
@@ -189,7 +178,6 @@ export const articles: readonly Article[] = [
     recipes: [{ title: 'Негрони', application: 'Для предпочтения насыщенного и горько-сладкого профиля.' }, { title: 'Маракуйя Базилик', application: 'Пример освежающего профиля.' }, { title: 'Апероль горячий б.а.', application: 'Безалкогольное сезонное предложение; проверь состав.' }],
     practice: 'Разыграйте с коллегой диалог: гость любит кисло-сладкие напитки, но не хочет алкоголь.',
     errors: ['Рекомендовать не выяснив предпочтения.', 'Скрывать значимые ингредиенты.', 'Навязывать крепкие напитки.'],
-    quiz: { question: 'С чего лучше начать рекомендацию?', options: ['С самого дорогого коктейля', 'С уточнения вкуса и пожеланий гостя', 'С перечисления всей карты'], correct: 1, explanation: 'Хорошая рекомендация зависит от потребностей конкретного гостя.' },
   },
   {
     id: 'quality', category: 'standards', title: 'ТТК, маркировка и контроль качества', level: 'Base', minutes: 4,
@@ -200,12 +188,16 @@ export const articles: readonly Article[] = [
       { title: 'Обратная связь', text: 'Если обнаружена ошибка, сообщи ответственному сотруднику. Не изменяй технологию и срок хранения самостоятельно. Согласованные изменения должны появляться в актуальной карте.' },
     ],
     source: books.technique, sourceNote: 'Профессиональная техника — дополнительная литература; рабочие требования берутся из действующих внутренних ТТК и норм хранения.',
-    recipes: [{ title: 'Настойка Клубника МилкПанч', aliases: ['Клубника МилкПанч', 'Клубника Милк Панч', 'Клубника МилкПанч ПФ', 'Клубника МилкПанч П/Ф'], application: 'Проверь актуальные параметры заготовки.' }, { title: 'Стандарты отдачи в посуде', application: 'Сверь правила подачи.' }],
+    recipes: [{ title: 'Настойка Клубника МилкПанч', aliases: ['Клубника МилкПанч', 'Клубника Милк Панч', 'Клубника МилкПанч ПФ', 'Клубника МилкПанч П/Ф'], application: 'Проверь актуальные параметры заготовки.' }, { title: 'Стандарты отдачи в посуде', application: 'Сверь правила подачи.' }, { title: 'Клубничная палома', application: 'Фото утверждённой подачи для визуального контроля.' }],
     practice: 'Проверь одну заготовку: название, этикетку, условия хранения и доступную ТТК.',
     errors: ['Использовать истёкший срок хранения.', 'Перемаркировывать без основания.', 'Заменять ТТК учебной статьёй.'],
-    quiz: { question: 'Какой документ определяет рабочую технологию напитка?', options: ['Случайный рецепт из интернета', 'Действующая утверждённая ТТК', 'Любая статья энциклопедии'], correct: 1, explanation: 'Энциклопедия объясняет принципы, а рецептуру устанавливает актуальная ТТК.' },
   },
 ];
+export const articles: readonly Article[] = coreArticles.map(article => ({
+  ...article,
+  minutes: Math.max(5, Math.ceil((article.sections.concat(articleDetails[article.id] ?? []).map(section => section.text).join(' ').split(/\s+/).length)/120)),
+  sections: [...article.sections, ...(articleDetails[article.id] ?? [])],
+}));
 export type RecipeLink = {
   id: number; name: string | null; status: string; admin_only: boolean;
   archived_at: string | null; source_sheet?: string | null;

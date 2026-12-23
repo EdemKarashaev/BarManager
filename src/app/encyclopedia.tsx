@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '@/components/recipe-ui';
-import { articles, books, categories, linkedRecipes, searchArticles, type Article, type CategoryId, type Level, type RecipeLink } from '@/lib/encyclopedia';
+import { EncyclopediaLibrary } from '@/components/encyclopedia-library';
+import { EncyclopediaRecipePhoto } from '@/components/encyclopedia-recipe-photo';
+import { articles, categories, linkedRecipes, searchArticles, type Article, type CategoryId, type Level, type RecipeLink } from '@/lib/encyclopedia';
 import { usePermissions } from '@/lib/permissions';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth';
@@ -39,10 +42,8 @@ export default function EncyclopediaScreen() {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'all' | 'favorites' | 'books'>('all');
   const [selected, setSelected] = useState<Article>();
-  const [answer, setAnswer] = useState<number>();
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading', rows: [] });
   const [retryCatalog, setRetryCatalog] = useState(0);
-  const [linkIssue, setLinkIssue] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
@@ -113,20 +114,12 @@ export default function EncyclopediaScreen() {
   }
   function showArticle(article: Article) {
     setSelected(article);
-    setAnswer(undefined);
-    setLinkIssue(false);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   function closeArticle() {
     setSelected(undefined);
-    setAnswer(undefined);
-    setLinkIssue(false);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
-  const openBook = (url: string) => {
-    setLinkIssue(false);
-    void Linking.openURL(url).catch(() => setLinkIssue(true));
-  };
   function chip(label: string, active: boolean, onPress: () => void) {
     return <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress}
       style={[styles.chip, { borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.input : colors.surface }]}>
@@ -152,27 +145,26 @@ export default function EncyclopediaScreen() {
         <View style={[styles.hero, { borderColor: colors.border, backgroundColor: colors.surface }]}>
           <Text style={[styles.caption, { color: colors.accent, fontWeight: '700' }]}>{categories.find(item => item.id === selected.category)?.title}</Text>
           <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{selected.title}</Text>
-          <Text style={muted}>{selected.level} · {selected.minutes} мин чтения{progress.completed.includes(selected.id) ? ' · Пройдено ✓' : ''}</Text>
+          <Text style={muted}>{selected.level} · {selected.minutes} мин чтения{progress.completed.includes(selected.id) ? ' · Прочитано ✓' : ''}</Text>
           <Text style={body}>{selected.summary}</Text>
         </View>
         {selected.sections.map(section => <View key={section.title} style={styles.section}>
           <Text accessibilityRole="header" style={heading}>{section.title}</Text>
           <Text selectable style={body}>{section.text}</Text>
         </View>)}
-        <View style={panel}>
-          <Text accessibilityRole="header" style={heading}>Из барной библиотеки</Text>
-          {selected.quote && <View style={[styles.quote, { borderLeftColor: colors.accent }]}>
-            <Text selectable style={[body, { fontStyle: 'italic' }]}>«{selected.quote.original}»</Text>
-            <Text selectable style={muted}>{selected.quote.translation}</Text>
-          </View>}
-          <Text style={[body, { fontWeight: '700' }]}>{selected.source.title}</Text>
-          <Text style={muted}>{selected.source.author}</Text>
-          <Text style={body}>{selected.sourceNote}</Text>
-          <Pressable accessibilityRole="link" onPress={() => openBook(selected.source.url)} style={styles.link}>
-            <Text style={{ color: colors.primary, fontWeight: '700' }}>Открыть источник ↗</Text>
-          </Pressable>
-          {linkIssue && <Text accessibilityRole="alert" style={muted}>Не удалось открыть источник. Проверьте подключение.</Text>}
-        </View>
+        {selected.quote && <View style={[styles.quote, { borderLeftColor: colors.accent }]}>
+          <Text selectable style={[body, { fontStyle: 'italic' }]}>«{selected.quote.original}»</Text>
+          <Text selectable style={muted}>{selected.quote.translation}</Text>
+          <Text style={muted}>{selected.source.author} · {selected.source.title}</Text>
+        </View>}
+        {(selected.id === 'milk-punch' || selected.id === 'infusions') && <View style={panel}>
+          <Image
+            source={selected.id === 'milk-punch' ? require('../../assets/encyclopedia/milk-punch.jpg') : require('../../assets/encyclopedia/infusions.jpg')}
+            contentFit="contain" accessibilityLabel={selected.id === 'milk-punch' ? 'Пример фильтрации молочного панча' : 'Пример барных настоек'}
+            style={{ width: '100%', aspectRatio: 1.5, borderRadius: 9, backgroundColor: colors.input }}
+          />
+          <Text style={muted}>{selected.id === 'milk-punch' ? 'Фильтрация и осветлённый напиток' : 'Разные виды сырья для инфузий'} · Учебная иллюстрация, не фотография нашей заготовки.</Text>
+        </View>}
         <View style={styles.section}>
           <Text accessibilityRole="header" style={heading}>Применение в KETCH UP</Text>
           <Text style={muted}>Учебные примеры из ТТК, в том числе сезонных. Открываются только доступные действующие карты.</Text>
@@ -187,13 +179,15 @@ export default function EncyclopediaScreen() {
               <Text style={muted}>{reference.application}</Text>
               {!recipeAccess ? <Text style={muted}>Для перехода нужны права на ТТК.</Text> :
                 catalog.state === 'ready' && matches.length === 0 ? <Text style={muted}>Нет доступной действующей ТТК — учебный пример.</Text> :
-                matches.map(match => <Pressable key={match.id} accessibilityRole="button"
+                matches.map(match => <View key={String(userId) + ':' + String(roleId) + ':' + match.id}>
+                  <EncyclopediaRecipePhoto recipeId={match.id} />
+                  <Pressable accessibilityRole="button"
                   accessibilityLabel={'Открыть ТТК: ' + match.name}
                   onPress={() => router.push({ pathname: '/recipes/[id]', params: { id: String(match.id) } })}
                   style={[styles.recipeLink, { borderColor: colors.border }]}>
                   <Text style={[body, { flex: 1, fontWeight: '600' }]}>Открыть ТТК: {match.name}{matches.length > 1 && match.source_sheet ? ' · ' + match.source_sheet : ''}</Text>
                   <Text style={{ color: colors.primary, fontSize: 19 }}>›</Text>
-                </Pressable>)}
+                </Pressable></View>)}
             </View>;
           })}
         </View>
@@ -205,24 +199,13 @@ export default function EncyclopediaScreen() {
           <Text accessibilityRole="header" style={heading}>Типичные ошибки</Text>
           {selected.errors.map(error => <Text style={body} key={error}>• {error}</Text>)}
         </View>
-        <View style={panel}>
-          <Text accessibilityRole="header" style={heading}>Проверь себя</Text>
-          <Text style={[body, { fontWeight: '600' }]}>{selected.quiz.question}</Text>
-          {selected.quiz.options.map((option, index) => {
-            const chosen = answer === index;
-            const correct = index === selected.quiz.correct;
-            return <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: chosen, disabled: !hydrated }} disabled={!hydrated}
-              style={[styles.option, { borderColor: chosen ? (correct ? colors.success : colors.error) : colors.border, backgroundColor: colors.input }]}
-              onPress={() => { setAnswer(index); if (correct) complete(selected.id); }}>
-              <Text style={[body, { color: chosen ? (correct ? colors.success : colors.error) : colors.text }]}>
-                {chosen ? (correct ? '✓ ' : '✕ ') : '○ '}{option}
-              </Text>
-            </Pressable>;
-          })}
-          {answer !== undefined && <Text accessibilityRole="alert" style={[body, { color: answer === selected.quiz.correct ? colors.success : colors.error }]}>
-            {answer === selected.quiz.correct ? 'Верно! ' + selected.quiz.explanation : 'Попробуй ещё раз.'}
-          </Text>}
-        </View>
+        <Pressable accessibilityRole="button" disabled={!hydrated || progress.completed.includes(selected.id)}
+          onPress={() => complete(selected.id)}
+          style={[styles.option, { borderColor: colors.border, backgroundColor: colors.input }]}>
+          <Text style={[body, { color: progress.completed.includes(selected.id) ? colors.success : colors.primary, fontWeight: '700', textAlign: 'center' }]}>
+            {progress.completed.includes(selected.id) ? '✓ Прочитано' : 'Отметить прочитанным'}
+          </Text>
+        </Pressable>
         {storageIssue && <Text style={muted}>Локальное сохранение прогресса может быть недоступно.</Text>}
       </> : <>
         <View style={[styles.hero, { borderColor: colors.border, backgroundColor: colors.surface }]}>
@@ -232,7 +215,7 @@ export default function EncyclopediaScreen() {
           <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
             <View style={[styles.progressFill, { width: `${100 * progress.completed.length / articles.length}%`, backgroundColor: colors.success }]} />
           </View>
-          <Text style={muted}>Пройдено {progress.completed.length} из {articles.length} статей · на этом устройстве</Text>
+          <Text style={muted}>Прочитано {progress.completed.length} из {articles.length} статей · на этом устройстве</Text>
           {storageIssue && <Text style={muted}>Локальное сохранение может быть недоступно.</Text>}
         </View>
         <View style={styles.chips}>
@@ -240,15 +223,8 @@ export default function EncyclopediaScreen() {
           {chip('★ Избранное', mode === 'favorites', () => { setMode('favorites'); setCategory(undefined); })}
           {chip('Библиотека', mode === 'books', () => setMode('books'))}
         </View>
-        {mode === 'books' ? <View style={styles.section}>
-          <Text accessibilityRole="header" style={heading}>Барная библиотека</Text>
-          {Object.values(books).map(book => <View style={panel} key={book.title}>
-            <Text style={[body, { fontWeight: '700' }]}>{book.title}</Text><Text style={muted}>{book.author}</Text>
-            <Pressable accessibilityRole="link" onPress={() => openBook(book.url)} style={styles.link}><Text style={{ color: colors.primary, fontWeight: '700' }}>Открыть источник ↗</Text></Pressable>
-          </View>)}
-          {linkIssue && <Text accessibilityRole="alert" style={muted}>Не удалось открыть источник.</Text>}
-        </View> : <>
-          <TextInput value={query} onChangeText={setQuery} placeholder="Поиск темы, коктейля или книги"
+        {mode === 'books' ? <EncyclopediaLibrary key={String(userId) + ':' + String(roleId)} /> : <>
+          <TextInput value={query} onChangeText={setQuery} placeholder="Поиск темы или коктейля"
             accessibilityLabel="Поиск статьи" placeholderTextColor={colors.muted} returnKeyType="search"
             style={[styles.input, { backgroundColor: colors.input, borderColor: colors.border, color: colors.text }]} />
           <View style={styles.chips}>
@@ -277,7 +253,7 @@ export default function EncyclopediaScreen() {
               <Text style={[muted, { color: colors.accent }]}>{article.level} · {article.minutes} мин</Text>
               <Text style={[styles.categoryTitle, { color: colors.text }]}>{article.title}</Text>
               <Text style={muted}>{article.summary}</Text>
-              {progress.completed.includes(article.id) && <Text style={{ color: colors.success, fontSize: 12, fontWeight: '600' }}>✓ Пройдено</Text>}
+              {progress.completed.includes(article.id) && <Text style={{ color: colors.success, fontSize: 12, fontWeight: '600' }}>✓ Прочитано</Text>}
             </View>
             <Text style={{ color: colors.accent, fontSize: 20 }}>{progress.favorites.includes(article.id) ? '★' : '›'}</Text>
           </Pressable>)}
@@ -305,7 +281,6 @@ const styles = StyleSheet.create({
   panel: { padding: 15, borderRadius: 13, borderWidth: 1, gap: 8 },
   articleCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, padding: 14, borderRadius: 12 },
   quote: { borderLeftWidth: 3, paddingLeft: 12, gap: 5 },
-  link: { alignSelf: 'flex-start', paddingVertical: 10 },
   recipeLink: { flexDirection: 'row', paddingTop: 11, borderTopWidth: 1, alignItems: 'center', gap: 8 },
   option: { padding: 12, borderWidth: 1, borderRadius: 9 },
   articleNav: { width: '100%', maxWidth: 850, alignSelf: 'center', flexDirection: 'row', paddingHorizontal: 16, justifyContent: 'space-between', alignItems: 'center' },
