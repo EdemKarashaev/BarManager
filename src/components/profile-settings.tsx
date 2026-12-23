@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useAppTheme } from '@/providers/theme';
 import { useAuth } from '@/providers/auth';
@@ -17,15 +17,17 @@ export function ProfileSettings() {
   const [error, setError] = useState('');
   const lock = useRef(false);
 
-  useEffect(() => {
+  const profileKey = JSON.stringify([user?.id, user?.email,
+    user?.user_metadata?.first_name, user?.user_metadata?.last_name]);
+  const [previousProfile, setPreviousProfile] = useState<string | null>(null);
+  if (previousProfile !== profileKey) {
+    setPreviousProfile(profileKey);
     setFirstName(user?.user_metadata?.first_name ?? '');
     setLastName(user?.user_metadata?.last_name ?? '');
     setEmail(user?.email ?? '');
     setMessage('');
     setError('');
-  }, [user?.id, user?.email,
-      user?.user_metadata?.first_name,
-      user?.user_metadata?.last_name]);
+  }
 
   async function save() {
     if (!user || offline || lock.current) return;

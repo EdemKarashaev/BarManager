@@ -11,6 +11,9 @@ on:
       - fix/print-service-0.9.5-remote-control
     paths:
       - 'print-service/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/print-service.yml'
 
 permissions:

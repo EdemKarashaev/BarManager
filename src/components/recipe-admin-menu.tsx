@@ -1,5 +1,5 @@
 import { RecipeCreate } from '@/components/recipe-create';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -56,8 +56,6 @@ export function RecipeAdminMenu({
     },
   ];
 
-  if (!staff?.isAdmin) return null;
-
   const unavailable =
     disabled || offline || recipe.revision == null;
 
@@ -68,10 +66,10 @@ export function RecipeAdminMenu({
     setError('');
   }
 
-  async function change(
+  const change = useCallback(async (
     action: Action | 'status',
     status?: RecipeStatus,
-  ) {
+  ) => {
     if (lock.current || unavailable) return;
 
     lock.current = true;
@@ -110,7 +108,9 @@ export function RecipeAdminMenu({
       lock.current = false;
       setBusy(false);
     }
-  }
+  }, [unavailable, recipe.id, recipe.status, recipe.revision, onChanged]);
+
+  if (!staff?.isAdmin) return null;
 
   return <>
     <Pressable

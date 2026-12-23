@@ -47,17 +47,23 @@ export function RegistrationModal({
   const [success, setSuccess] = useState(false);
   const lock = useRef(false);
 
+  const [previousOptions, setPreviousOptions] = useState<{ visible: boolean; revision: number } | null>(null);
+  if (previousOptions?.visible !== visible || previousOptions?.revision !== optionsRevision) {
+    setPreviousOptions({ visible, revision: optionsRevision });
+    if (visible) {
+      setLoading(true);
+      setOptionsError('');
+      setRestaurants([]);
+      setRoles([]);
+      setDropdown(null);
+    }
+  }
+
   useEffect(() => {
     if (!visible) return;
 
     let active = true;
     const controller = new AbortController();
-
-    setLoading(true);
-    setOptionsError('');
-    setRestaurants([]);
-    setRoles([]);
-    setDropdown(null);
 
     async function loadOptions() {
       const delays = [0, 1000, 2500];

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -50,7 +51,9 @@ export function useLabelPrint(userId: string | null) {
   const generation = useRef(0);
   const currentUser = useRef(userId);
 
-  currentUser.current = userId;
+  useLayoutEffect(() => {
+    currentUser.current = userId;
+  }, [userId]);
 
   const [owner, setOwner] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -60,24 +63,25 @@ export function useLabelPrint(userId: string | null) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
+  const [previousUser, setPreviousUser] = useState<string | null | undefined>(undefined);
+  if (previousUser !== userId) {
+    setPreviousUser(userId);
+    setOwner(null);
+    setRestoring(!!userId);
+    setStorageFailed(false);
+    setBusy(false);
+    setJob(null);
+    setError('');
+    setPending(false);
+  }
+
   useEffect(() => {
     const revision = ++generation.current;
     let alive = true;
 
     saved.current = null;
 
-    setOwner(null);
-    setRestoring(true);
-    setStorageFailed(false);
-    setBusy(false);
-    setJob(null);
-    setError('');
-    setPending(false);
-
-    if (!userId) {
-      setRestoring(false);
-      return;
-    }
+    if (!userId) return;
 
     async function restore() {
       const id = userId!;
@@ -153,7 +157,7 @@ export function useLabelPrint(userId: string | null) {
 
     return () => {
       alive = false;
-      generation.current++;
+      if (generation.current === revision) generation.current = revision + 1;
     };
   }, [userId]);
 

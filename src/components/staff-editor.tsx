@@ -219,35 +219,6 @@ export function StaffEditor({
     );
   }
 
-  function button(
-    title: string,
-    action: () => void,
-    disabled = false,
-    danger = false
-  ) {
-    const unavailable = busy || protectedAccount || disabled;
-
-    return (
-      <Pressable
-        disabled={unavailable}
-        onPress={action}
-        style={{
-          padding: 13,
-          borderRadius: 10,
-          backgroundColor: danger ? '#B91C1C' : colors.primary,
-          opacity: unavailable ? 0.4 : 1,
-        }}
-      >
-        <Text style={{
-          color: '#FFFFFF',
-          textAlign: 'center',
-          fontWeight: '600',
-        }}>
-          {title}
-        </Text>
-      </Pressable>
-    );
-  }
 
   function picker(
     key: string,
@@ -295,33 +266,6 @@ export function StaffEditor({
     );
   }
 
-  function confirmation(
-    action: string,
-    title: string,
-    payload: Record<string, unknown> = {}
-  ) {
-    return confirm === action ? (
-      <View style={{ gap: 8 }}>
-        <Text style={{ color: colors.error }}>
-          Подтвердите действие: {title}
-        </Text>
-        {button('Подтвердить', () => void save(action, payload))}
-        <Pressable onPress={() => setConfirm('')}>
-          <Text style={{
-            color: colors.muted,
-            textAlign: 'center',
-            padding: 8,
-          }}>
-            Отмена
-          </Text>
-        </Pressable>
-      </View>
-    ) : button(title, () => {
-      setMessage('');
-      setError('');
-      setConfirm(action);
-    }, false, action === 'block');
-  }
 
   return (
     <Modal
@@ -414,14 +358,9 @@ export function StaffEditor({
                 maxLength={80}
               />
 
-              {button(
-                'Сохранить имя и фамилию',
-                () => void save('update_profile', {
-                  first_name: firstName.trim(),
-                  last_name: lastName.trim(),
-                }),
-                !firstName.trim() || !lastName.trim()
-              )}
+              <StaffButton title="Сохранить имя и фамилию" action={() => void save('update_profile', {
+                first_name: firstName.trim(), last_name: lastName.trim(),
+              })} disabled={busy || protectedAccount || !firstName.trim() || !lastName.trim()} />
             </View>
 
             <View style={panel}>
@@ -436,9 +375,7 @@ export function StaffEditor({
                 editable={!busy && !protectedAccount}
               />
 
-              {confirmation('update_email', 'Изменить email', {
-                email: email.trim(),
-              })}
+              <StaffConfirmation action="update_email" title="Изменить email" onSave={() => void save('update_email', { email: email.trim() })} confirm={confirm} busy={busy || protectedAccount} onCancel={() => setConfirm('')} onConfirm={() => { setMessage(''); setError(''); setConfirm('update_email'); }} />
             </View>
 
             <View style={panel}>
@@ -469,11 +406,7 @@ export function StaffEditor({
                 employee.location_name || 'Выберите ресторан'
               )}
 
-              {button(
-                'Сохранить назначение',
-                () => setConfirm('assignment'),
-                assignmentUnavailable
-              )}
+              <StaffButton title="Сохранить назначение" action={() => setConfirm('assignment')} disabled={busy || protectedAccount || assignmentUnavailable} />
 
               {confirm === 'assignment' && (
                 <View style={{ gap: 8 }}>
@@ -482,11 +415,7 @@ export function StaffEditor({
                       ? 'Сотрудник получит права администратора и доступ ко всем ресторанам.'
                       : 'Изменятся права сотрудника и доступ к ресторану.'}
                   </Text>
-                  {button(
-                    'Подтвердить назначение',
-                    () => void save('assignment'),
-                    assignmentUnavailable
-                  )}
+                  <StaffButton title="Подтвердить назначение" action={() => void save('assignment')} disabled={busy || protectedAccount || assignmentUnavailable} />
                   <Pressable onPress={() => setConfirm('')}>
                     <Text style={{
                       color: colors.muted,
@@ -522,23 +451,14 @@ export function StaffEditor({
               />
 
               {password.length >= 6 && password === repeat
-                ? confirmation(
-                    'update_password',
-                    'Установить новый пароль',
-                    { password }
-                  )
-                : button('Установить новый пароль', () => {}, true)}
+                ? <StaffConfirmation action="update_password" title="Установить новый пароль" onSave={() => void save('update_password', { password })} confirm={confirm} busy={busy || protectedAccount} onCancel={() => setConfirm('')} onConfirm={() => { setMessage(''); setError(''); setConfirm('update_password'); }} />
+                : <StaffButton title="Установить новый пароль" action={() => {}} disabled />}
             </View>
 
             <View style={panel}>
               {heading('Доступ к приложению')}
 
-              {confirmation(
-                blocked ? 'unblock' : 'block',
-                blocked
-                  ? 'Разблокировать сотрудника'
-                  : 'Заблокировать сотрудника'
-              )}
+              <StaffConfirmation action={blocked ? 'unblock' : 'block'} title={blocked ? 'Разблокировать сотрудника' : 'Заблокировать сотрудника'} onSave={() => void save(blocked ? 'unblock' : 'block')} confirm={confirm} busy={busy || protectedAccount} onCancel={() => setConfirm('')} onConfirm={() => { setMessage(''); setError(''); setConfirm(blocked ? 'unblock' : 'block'); }} />
             </View>
           </ScrollView>
 
@@ -571,3 +491,55 @@ export function StaffEditor({
     </Modal>
   );
 }
+
+function StaffButton({ title, action, disabled = false, danger = false }: {
+  title: string; action: () => void; disabled?: boolean; danger?: boolean;
+}) {
+    const { colors } = useAppTheme();
+    const unavailable = disabled;
+
+    return (
+      <Pressable
+        disabled={unavailable}
+        onPress={action}
+        style={{
+          padding: 13,
+          borderRadius: 10,
+          backgroundColor: danger ? '#B91C1C' : colors.primary,
+          opacity: unavailable ? 0.4 : 1,
+        }}
+      >
+        <Text style={{
+          color: '#FFFFFF',
+          textAlign: 'center',
+          fontWeight: '600',
+        }}>
+          {title}
+        </Text>
+      </Pressable>
+    );
+  }
+
+function StaffConfirmation({ action, title, onSave, confirm, busy, onCancel, onConfirm }: {
+  action: string; title: string; onSave: () => void; confirm: string; busy: boolean;
+  onCancel: () => void; onConfirm: () => void;
+}) {
+    const { colors } = useAppTheme();
+    return confirm === action ? (
+      <View style={{ gap: 8 }}>
+        <Text style={{ color: colors.error }}>
+          Подтвердите действие: {title}
+        </Text>
+        <StaffButton title="Подтвердить" action={onSave} disabled={busy} />
+        <Pressable onPress={onCancel}>
+          <Text style={{
+            color: colors.muted,
+            textAlign: 'center',
+            padding: 8,
+          }}>
+            Отмена
+          </Text>
+        </Pressable>
+      </View>
+    ) : <StaffButton title={title} action={onConfirm} disabled={busy} danger={action === 'block'} />;
+  }

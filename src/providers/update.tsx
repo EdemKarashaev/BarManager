@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import {
     createContext,
     useContext,
+    useCallback,
     useEffect,
     useRef,
     useState,
@@ -64,6 +65,7 @@ export function UpdateProvider({
 }: PropsWithChildren) {
   const { session, staff, offline } = useAuth();
   const userId = session?.user.id;
+  const hasStaff = !!staff;
 
   const [updateInfo, setUpdateInfo] =
     useState<AvailableUpdate | null>(null);
@@ -102,7 +104,7 @@ export function UpdateProvider({
   const connectingRef = useRef(false);
   const installing = useRef(false);
 
-  async function check() {
+  const check = useCallback(async () => {
     if (Platform.OS !== 'android' || offline) return;
     if (__DEV__ || Constants.executionEnvironment === 'storeClient') {
       setMessage('Проверка обновлений доступна в установленном APK');
@@ -138,12 +140,12 @@ export function UpdateProvider({
       checkingRef.current = false;
       setChecking(false);
     }
-  }
+  }, [offline]);
 
-  async function enablePush() {
+  const enablePush = useCallback(async () => {
     if (Platform.OS !== 'android' || offline) return;
 
-    if (!userId || !staff) {
+    if (!userId || !hasStaff) {
       setPushStatus('Нет активного профиля сотрудника');
       return;
     }
@@ -173,16 +175,16 @@ export function UpdateProvider({
       connectingRef.current = false;
       setConnecting(false);
     }
-  }
+  }, [offline, userId, hasStaff, pushReady]);
 
   useEffect(() => {
     if (
       Platform.OS !== 'android' ||
       !userId ||
-      !staff || offline
+      !hasStaff || offline
     ) return;
 
-    void check();
+    const initialCheck = setTimeout(() => void check(), 0);
 
     const sub = AppState.addEventListener(
       'change',
@@ -200,10 +202,11 @@ export function UpdateProvider({
     }, 300000);
 
     return () => {
+      clearTimeout(initialCheck);
       sub.remove();
       clearInterval(timer);
     };
-  }, [userId, !!staff, offline]);
+  }, [userId, hasStaff, offline, check]);
 
   async function setPushEnabled(enabled: boolean) {
     if (
@@ -246,11 +249,12 @@ export function UpdateProvider({
   useEffect(() => {
     if (
       pushReady && pushEnabled &&
-      userId && staff && !offline
+      userId && hasStaff && !offline
     ) {
-      void enablePush();
+      const initialPush = setTimeout(() => void enablePush(), 0);
+      return () => clearTimeout(initialPush);
     }
-  }, [pushReady, pushEnabled, userId, !!staff, offline]);
+  }, [pushReady, pushEnabled, userId, hasStaff, offline, enablePush]);
 
   async function install() {
     if (offline) return;

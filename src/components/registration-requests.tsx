@@ -76,7 +76,8 @@ export function RegistrationRequests() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const initialLoad = setTimeout(() => void load(), 0);
+    return () => clearTimeout(initialLoad);
   }, [load]);
 
   function open(item: Request) {
@@ -147,35 +148,6 @@ export function RegistrationRequests() {
     ? requests.filter(r => r.status !== 'pending')
     : pending;
 
-  function button(
-    title: string,
-    onPress: () => void,
-    active = false,
-    disabled = false
-  ) {
-    return (
-      <Pressable
-        onPress={onPress}
-        disabled={disabled || busy}
-        style={{
-          padding: 11,
-          borderRadius: 9,
-          borderWidth: 1,
-          borderColor: active ? colors.primary : colors.border,
-          backgroundColor: active ? colors.primary : colors.input,
-          opacity: disabled || busy ? 0.45 : 1,
-        }}
-      >
-        <Text style={{
-          color: active ? colors.onPrimary : colors.text,
-          textAlign: 'center',
-          fontWeight: '600',
-        }}>
-          {title}
-        </Text>
-      </Pressable>
-    );
-  }
 
   return (
     <View style={{ gap: 12 }}>
@@ -184,13 +156,9 @@ export function RegistrationRequests() {
         flexWrap: 'wrap',
         gap: 8,
       }}>
-        {button(
-          'Ожидают (' + pending.length + ')',
-          () => setHistory(false),
-          !history
-        )}
-        {button('История', () => setHistory(true), history)}
-        {button('Обновить', () => void load(), false, loading)}
+        <RequestButton title={'Ожидают (' + pending.length + ')'} onPress={() => setHistory(false)} active={!history} busy={busy} />
+        <RequestButton title="История" onPress={() => setHistory(true)} active={history} busy={busy} />
+        <RequestButton title="Обновить" onPress={() => void load()} disabled={loading} busy={busy} />
       </View>
 
       {loading && <ActivityIndicator color={colors.accent} />}
@@ -274,7 +242,7 @@ export function RegistrationRequests() {
           )}
 
           {item.status === 'pending' && selected !== item.id &&
-            button('Рассмотреть заявку', () => open(item))
+            <RequestButton title="Рассмотреть заявку" onPress={() => open(item)} busy={busy} />
           }
 
           {item.status === 'pending' && selected === item.id && <>
@@ -292,11 +260,7 @@ export function RegistrationRequests() {
             }}>
               {roles.map(option => (
                 <View key={String(option.id)}>
-                  {button(
-                    option.name,
-                    () => setRole(String(option.id)),
-                    role === String(option.id)
-                  )}
+                  <RequestButton title={option.name} onPress={() => setRole(String(option.id))} active={role === String(option.id)} busy={busy} />
                 </View>
               ))}
             </View>
@@ -311,24 +275,15 @@ export function RegistrationRequests() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {restaurants.map(option => (
                   <View key={String(option.id)}>
-                    {button(
-                      option.name,
-                      () => setRestaurant(String(option.id)),
-                      restaurant === String(option.id)
-                    )}
+                    <RequestButton title={option.name} onPress={() => setRestaurant(String(option.id))} active={restaurant === String(option.id)} busy={busy} />
                   </View>
                 ))}
               </View>
             </>}
 
             {!rejecting && <>
-              {button(
-                assigningAdministrator ? 'Принять как администратора' : 'Подтвердить',
-                () => void review(item, 'approved'),
-                true,
-                !role || (!assigningAdministrator && !restaurant)
-              )}
-              {button('Отклонить', () => setRejecting(true))}
+              <RequestButton title={assigningAdministrator ? 'Принять как администратора' : 'Подтвердить'} onPress={() => void review(item, 'approved')} active disabled={!role || (!assigningAdministrator && !restaurant)} busy={busy} />
+              <RequestButton title="Отклонить" onPress={() => setRejecting(true)} busy={busy} />
             </>}
 
             {rejecting && <>
@@ -350,19 +305,42 @@ export function RegistrationRequests() {
                   minHeight: 70,
                 }}
               />
-              {button(
-                'Подтвердить отклонение',
-                () => void review(item, 'rejected'),
-                true,
-                !reason.trim()
-              )}
-              {button('Назад', () => setRejecting(false))}
+              <RequestButton title="Подтвердить отклонение" onPress={() => void review(item, 'rejected')} active disabled={!reason.trim()} busy={busy} />
+              <RequestButton title="Назад" onPress={() => setRejecting(false)} busy={busy} />
             </>}
 
-            {button('Закрыть', () => setSelected(''))}
+            <RequestButton title="Закрыть" onPress={() => setSelected('')} busy={busy} />
           </>}
         </View>
       ))}
     </View>
   );
 }
+
+function RequestButton({ title, onPress, active = false, disabled = false, busy }: {
+  title: string; onPress: () => void; active?: boolean; disabled?: boolean; busy: boolean;
+}) {
+    const { colors } = useAppTheme();
+    return (
+      <Pressable
+        onPress={onPress}
+        disabled={disabled || busy}
+        style={{
+          padding: 11,
+          borderRadius: 9,
+          borderWidth: 1,
+          borderColor: active ? colors.primary : colors.border,
+          backgroundColor: active ? colors.primary : colors.input,
+          opacity: disabled || busy ? 0.45 : 1,
+        }}
+      >
+        <Text style={{
+          color: active ? colors.onPrimary : colors.text,
+          textAlign: 'center',
+          fontWeight: '600',
+        }}>
+          {title}
+        </Text>
+      </Pressable>
+    );
+  }
