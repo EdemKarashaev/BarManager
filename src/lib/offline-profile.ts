@@ -38,7 +38,7 @@ export async function readOfflineProfile(
       !Number.isFinite(age) ||
       age < 0 ||
       age > MAX_AGE ||
-      ![1, 2, 3].includes(data.staff?.roleId)
+      ![1, 2, 3, 4].includes(data.staff?.roleId)
     ) return null;
 
     return {

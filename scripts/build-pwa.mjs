@@ -2,6 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 
+import { execFileSync } from 'node:child_process';
+
+execFileSync(process.execPath, ['scripts/prepare-library-pdf.mjs', 'dist/library-pdf'], { stdio: 'inherit' });
 const version = randomUUID();
 const builtAt = new Date().toISOString();
 

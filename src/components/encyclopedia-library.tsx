@@ -1,8 +1,12 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { addBook, archiveBook, openLibraryBook, fetchLibrary, updateBook, type LibraryBook } from '@/lib/encyclopedia-library';
-import { validateBookFile, type BookMetadata } from '@/lib/encyclopedia-library-model';
+import { addBook, archiveBook, downloadLibraryBook, fetchLibrary, updateBook, type LibraryBook } from '@/lib/encyclopedia-library';
+import { LibraryBookReader } from '@/components/library-book-reader';
+import { cacheGeneration, withCacheLock } from '@/lib/cache-lock';
+import { localBooks, reconcileLocalBooks, removeLocalBook } from '@/lib/library-cache';
+import { validatePdfFile, validManifest, type LocalBook } from '@/lib/library-reader-model';
+import { type BookMetadata } from '@/lib/encyclopedia-library-model';
 import { usePermissions } from '@/lib/permissions';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -16,11 +20,17 @@ function errorMessage(error: unknown) {
 
 export function EncyclopediaLibrary() {
   const { colors } = useAppTheme();
-  const { session, staff } = useAuth();
+  const { session, staff, offline } = useAuth();
+  const userId = session?.user.id ?? '';
+  const roleId = staff?.roleId ?? -1;
+  const scope = useMemo(() => ({ userId, roleId }), [userId, roleId]);
   const { canRead, canManage } = usePermissions();
   const read = !!session && canRead('encyclopedia');
   const admin = read && !!staff?.isAdmin && canManage('encyclopedia');
   const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [local, setLocal] = useState<LocalBook[]>([]);
+  const [reading, setReading] = useState<string>();
+  const [taskLabel, setTaskLabel] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -30,26 +40,49 @@ export function EncyclopediaLibrary() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const task = useRef<AbortController | null>(null);
+  useEffect(() => () => { task.current?.abort(); }, []);
+  const pageChanged = useCallback((id: string, page: number) => {
+    setLocal(previous => previous.map(item => item.book.id === id ? { ...item, page } : item));
+  }, []);
 
   useFocusEffect(useCallback(() => {
     void revision; void admin;
     let alive = true;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
-    setBooks([]);
+    const generation = cacheGeneration(scope.userId);
     setLoading(true);
     setLoadError('');
-    if (read) void fetchLibrary(controller.signal).then(result => {
-      if (alive) setBooks(result);
-    }).catch(() => {
-      if (alive) setLoadError('Не удалось загрузить библиотеку.');
+    if (read) void (async () => {
+      const downloaded = await localBooks(scope);
+      if (!alive) return;
+      if (offline) {
+        setBooks(downloaded.map(item => item.book));
+        setLocal(downloaded);
+        return;
+      }
+      try {
+        const result = await fetchLibrary(controller.signal);
+        if (!alive) return;
+        const retained = await reconcileLocalBooks(scope, result, generation);
+        if (alive) { setBooks(result); setLocal(retained); }
+      } catch {
+        if (alive) {
+          setBooks(downloaded.map(item => item.book));
+          setLocal(downloaded);
+          setLoadError('Не удалось обновить библиотеку. Доступны скачанные книги.');
+        }
+      }
+    })().catch(() => {
+      if (alive) setLoadError('Не удалось прочитать локальную библиотеку.');
     }).finally(() => {
       if (alive) setLoading(false);
       clearTimeout(timeout);
     });
     else setLoading(false);
     return () => { alive = false; clearTimeout(timeout); controller.abort(); };
-  }, [read, admin, revision]));
+  }, [read, admin, offline, scope, revision]));
 
   function start(book?: LibraryBook) {
     if (!admin || busy) return;
@@ -63,35 +96,59 @@ export function EncyclopediaLibrary() {
     setEditing(null); setMetadata(empty); setFile(null); setError('');
   }
 
-  async function mutate(action: () => Promise<void>, close = false) {
+  async function mutate(action: (signal: AbortSignal) => Promise<void>, close = false) {
     if (!admin || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError('');
+    const controller = new AbortController();
+    task.current = controller;
+    setTaskLabel('Сохранение…');
     try {
-      await action();
+      await action(controller.signal);
       if (close) cancel();
       setRevision(value => value + 1);
     } catch (e) {
       setError(errorMessage(e));
-    } finally { lock.current = false; setBusy(false); }
+    } finally { task.current = null; lock.current = false; setBusy(false); setTaskLabel(''); }
   }
 
   function save() {
     if (!editing || !admin) return;
     if (editing === 'new') {
       if (!file) { setError('Выберите файл книги.'); return; }
-      void mutate(() => addBook(metadata, file), true);
+      void mutate(signal => addBook(metadata, file, setTaskLabel, signal), true);
     } else {
       void mutate(() => updateBook(editing, metadata), true);
     }
   }
 
-  async function open(book: LibraryBook) {
-    if (!read || lock.current) return;
+  async function download(book: LibraryBook) {
+    if (!read || offline || lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    const controller = new AbortController();
+    task.current = controller;
+    setTaskLabel('Скачивание книги…');
+    try {
+      if (Platform.OS === 'web' && navigator.storage?.persist) {
+        void navigator.storage.persist().catch(() => {});
+      }
+      const record = await downloadLibraryBook(scope, book, (done, total) => setTaskLabel(`Скачивание: ${Math.round(100 * done / total)}%`), controller.signal);
+      setLocal(previous => [...previous.filter(item => item.book.id !== book.id), record]);
+      setReading(record.book.id);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(errorMessage(e));
+      setLocal(await localBooks(scope).catch(() => []));
+    } finally { task.current = null; lock.current = false; setBusy(false); setTaskLabel(''); }
+  }
+
+  async function removeDownload(book: LibraryBook) {
+    if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
     try {
-      await openLibraryBook(book);
+      await withCacheLock(scope.userId, () => removeLocalBook(scope, book.id));
+      setLocal(previous => previous.filter(item => item.book.id !== book.id));
+      if (offline) setBooks(previous => previous.filter(item => item.id !== book.id));
     } catch (e) { setError(errorMessage(e)); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -104,11 +161,14 @@ export function EncyclopediaLibrary() {
 
   if (!read) return null;
   const visible = books.filter(book => !book.is_archived || admin);
+  const readRecord = local.find(item => item.book.id === reading && visible.some(book => book.id === reading && !book.is_archived));
 
   return <View style={{ gap: 12 }}>
     <Text accessibilityRole="header" style={heading}>Барная библиотека</Text>
+    <Text style={muted}>{offline ? 'Автономный режим · скачанные книги' : 'Загружайте книги на устройство и продолжайте чтение с последней страницы.'}</Text>
+    {readRecord && <LibraryBookReader key={readRecord.book.id} scope={scope} record={readRecord} onClose={() => setReading(undefined)} onPage={pageChanged} />}
     {admin && !editing && Platform.OS === 'web' && <LibraryButton label="＋ Добавить книгу" disabled={busy} onPress={() => start()} primary />}
-    {admin && Platform.OS !== 'web' && <Text style={muted}>Новые файлы можно загрузить в веб-версии. Здесь доступны чтение и редактирование описаний.</Text>}
+    {admin && Platform.OS !== 'web' && <Text style={muted}>Добавление PDF — в веб-версии. Здесь доступны скачивание, чтение и редактирование описаний.</Text>}
     {admin && editing && <View style={panel}>
       <Text style={heading}>{editing === 'new' ? 'Новая книга' : 'Редактировать книгу'}</Text>
       <Text style={muted}>Название *</Text>
@@ -121,39 +181,56 @@ export function EncyclopediaLibrary() {
       <TextInput value={metadata.description} editable={!busy} maxLength={4000} multiline accessibilityLabel="Описание книги"
         onChangeText={description => setMetadata(value => ({ ...value, description }))} style={[...inputStyle, { minHeight: 100, textAlignVertical: 'top' }]} />
       {editing === 'new' && Platform.OS === 'web' && <>
-        <Text style={muted}>Файл (PDF, EPUB, DOCX, TXT; до 50 МБ)</Text>
-        <input type="file" aria-label="Файл книги" accept=".pdf,.epub,.docx,.txt" disabled={busy}
+        <Text style={muted}>Файл PDF · до 50 МБ и 1000 страниц</Text>
+        <input type="file" aria-label="Файл книги" accept=".pdf,application/pdf" disabled={busy}
           style={{ color: colors.text, fontSize: 14, maxWidth: '100%' }}
           onChange={event => {
             setError('');
             const chosen = event.currentTarget.files?.[0] ?? null;
             setFile(null);
             if (!chosen) return;
-            try { validateBookFile(chosen); setFile(chosen); }
+            try { validatePdfFile(chosen); setFile(chosen); }
             catch (e) { setError(errorMessage(e)); event.currentTarget.value = ''; }
           }} />
         {file && <Text style={muted}>{file.name}</Text>}
       </>}
       <View style={styles.actions}><LibraryButton label={busy ? "Сохранение…" : "Сохранить"} disabled={busy} onPress={save} primary /><LibraryButton label="Отмена" disabled={busy} onPress={cancel} /></View>
     </View>}
+    {!!taskLabel && <View style={panel}>
+      <ActivityIndicator color={colors.primary} />
+      <Text style={text}>{taskLabel}</Text>
+      <LibraryButton label="Отменить операцию" disabled={false} onPress={() => task.current?.abort()} />
+    </View>}
+    {!!loadError && <View style={panel}><Text style={muted}>{loadError}</Text><LibraryButton label="Повторить" disabled={busy} onPress={() => setRevision(value => value + 1)} /></View>}
     {!!error && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
-    {loading ? <ActivityIndicator color={colors.primary} /> : loadError ? <View style={panel}>
-      <Text style={{ color: colors.error }}>{loadError}</Text>
-      <LibraryButton label="Повторить" disabled={busy} onPress={() => setRevision(value => value + 1)} />
-    </View> : visible.length === 0 ? <View style={panel}>
-      <Text style={heading}>Пока здесь нет книг</Text>
-      <Text style={muted}>{admin ? 'Добавьте файл, название и описание. Материалы будут доступны сотрудникам с доступом к энциклопедии.' : 'Материалы появятся после добавления администратором.'}</Text>
-    </View> : visible.map(book => <View key={book.id} style={panel}>
-      <Text style={heading}>{book.title}</Text>
-      {!!book.author && <Text style={muted}>{book.author}</Text>}
-      {!!book.description && <Text selectable style={text}>{book.description}</Text>}
-      <Text style={muted}>{book.file_name} · {(book.size_bytes / 1048576).toFixed(1)} МБ{book.is_archived ? ' · Скрыта' : ''}</Text>
-      <View style={styles.actions}>
-        <LibraryButton label={Platform.OS === "web" ? "Скачать файл" : "Открыть или сохранить"} disabled={busy} onPress={() => void open(book)} primary />
-        {admin && <LibraryButton label="Редактировать" disabled={busy} onPress={() => start(book)} />}
-        {admin && <LibraryButton label={book.is_archived ? "Восстановить" : "Скрыть"} disabled={busy} onPress={() => void mutate(() => archiveBook(book.id, !book.is_archived))} />}
-      </View>
-    </View>)}
+    {loading ? <ActivityIndicator color={colors.primary} /> : visible.length === 0 ? <View style={panel}>
+      <Text style={heading}>{offline ? 'Нет скачанных книг' : 'Пока здесь нет книг'}</Text>
+      <Text style={muted}>{offline ? 'Подключитесь к интернету, чтобы скачать материалы.' : admin ? 'Добавьте PDF, название и описание. Книга появится после подготовки всех страниц.' : 'Материалы появятся после добавления администратором.'}</Text>
+    </View> : visible.map(book => {
+      const saved = local.find(item => item.book.id === book.id);
+      const manifest = validManifest(book.reader_manifest) ? book.reader_manifest : null;
+      return <View key={book.id} style={panel}>
+        <Text style={heading}>{book.title}</Text>
+        {!!book.author && <Text style={muted}>{book.author}</Text>}
+        {!!book.description && <Text selectable style={text}>{book.description}</Text>}
+        <Text style={muted}>{manifest ? `PDF · ${manifest.pages} стр. · ${(manifest.bytes / 1048576).toFixed(1)} МБ` : 'Книга не подготовлена для чтения'}{book.is_archived ? ' · Скрыта' : ''}</Text>
+        {saved && manifest && <>
+          <Text style={{ color: colors.success, fontSize: 13, fontWeight: '600' }}>✓ Скачано · страница {saved.page} из {manifest.pages}</Text>
+          <View style={{ height: 5, backgroundColor: colors.border, borderRadius: 3 }}>
+            <View style={{ height: 5, borderRadius: 3, backgroundColor: colors.primary, width: `${100 * saved.page / manifest.pages}%` }} />
+          </View>
+        </>}
+        <View style={styles.actions}>
+          {!book.is_archived && manifest && (saved
+            ? <LibraryButton label={saved.page > 1 ? 'Продолжить чтение' : 'Читать'} disabled={busy} onPress={() => setReading(book.id)} primary />
+            : <LibraryButton label="Скачать для чтения" disabled={busy || offline} onPress={() => void download(book)} primary />)}
+          {saved && <LibraryButton label="Удалить с устройства" disabled={busy} onPress={() => void removeDownload(book)} />}
+          {saved && !offline && <LibraryButton label="Скачать заново" disabled={busy} onPress={() => void download(book)} />}
+          {admin && <LibraryButton label="Редактировать" disabled={busy} onPress={() => start(book)} />}
+          {admin && <LibraryButton label={book.is_archived ? 'Восстановить' : 'Скрыть'} disabled={busy} onPress={() => void mutate(() => archiveBook(book.id, !book.is_archived))} />}
+        </View>
+      </View>;
+    })}
   </View>;
 }
 
