@@ -5,10 +5,18 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { enqueuePrint, fetchPrintJob, type PrintLabelData } from '@/lib/print-api';
+import {
+  canRetryPrint,
+  enqueuePrint,
+  fetchPrintContext,
+  fetchPrintJob,
+  printStatusText,
+  verifyPrintRetry,
+  type PrintContext,
+  type PrintLabelData,
+} from '@/lib/print-api';
 import { useLabelPrint } from '@/hooks/use-label-print';
 import { PrintDeviceStatus } from '@/components/print-device-status';
-import { fetchPrintContext, printStatusText, type PrintContext } from '@/lib/print-api';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
@@ -70,6 +78,42 @@ import {
 import {
   LabelPreview,
 } from '@/components/label-preview';
+
+function PrintRetryButton({ onPress }: { onPress: () => void }) {
+  const { colors } = useAppTheme();
+  const [confirm, setConfirm] = useState(false);
+
+  return (
+    <View style={{ gap: 8 }}>
+      {confirm && (
+        <Text style={{ color: colors.error }}>
+          Проверьте, вышли ли этикетки. Повторная отправка может напечатать дубликаты.
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        style={{ borderColor: colors.primary, borderWidth: 1, borderRadius: 8, padding: 10 }}
+        onPress={() => {
+          if (!confirm) {
+            setConfirm(true);
+            return;
+          }
+          setConfirm(false);
+          onPress();
+        }}
+      >
+        <Text style={{ color: colors.text, fontWeight: '700' }}>
+          {confirm ? 'Подтвердить повтор печати' : 'Повторить печать'}
+        </Text>
+      </Pressable>
+      {confirm && (
+        <Pressable accessibilityRole="button" onPress={() => setConfirm(false)} style={{ padding: 10 }}>
+          <Text style={{ color: colors.muted }}>Отмена</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 export default function LabelsScreen() {
   const { colors } = useAppTheme();
@@ -137,8 +181,32 @@ export default function LabelsScreen() {
   const [bulkSearch, setBulkSearch] = useState('');
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkRetryJobId, setBulkRetryJobId] = useState<string | null>(null);
   const bulkLock = useRef(false);
   const [bulkResetConfirm, setBulkResetConfirm] = useState(false);
+  const userId = session?.user.id;
+
+  useFocusEffect(useCallback(() => {
+    if (!allowed || !admin || !bulk || !userId) return;
+    let active = true;
+
+    async function checkSavedBatch() {
+      try {
+        const raw = await AsyncStorage.getItem('barmanager:bulk:v1:' + userId);
+        const batch = raw ? JSON.parse(raw) as { entries: { jobId?: string }[]; index: number } : null;
+        const jobId = batch?.entries[batch.index]?.jobId;
+        const job = jobId ? await fetchPrintJob(jobId) : null;
+        if (active && !bulkLock.current) {
+          setBulkRetryJobId(job && canRetryPrint(job.status) ? job.job_id : null);
+        }
+      } catch {
+        // The normal batch action shows any error when the user asks to resume.
+      }
+    }
+
+    void checkSavedBatch();
+    return () => { active = false; };
+  }, [allowed, admin, bulk, userId]));
   const [copies, setCopies] = useState(1);
   const [labelHeight, setLabelHeight] = useState<35 | 60>(60);
   const [selectedSenior, setSelectedSenior] = useState('');
@@ -535,6 +603,7 @@ export default function LabelsScreen() {
         }
         await AsyncStorage.removeItem(key);
       }
+      setBulkRetryJobId(null);
       setBulkStatus('Предыдущая партия сброшена. Проверьте уже напечатанные этикетки перед новой печатью.');
     } catch (e) {
       setBulkStatus(e instanceof Error ? e.message : 'Не удалось сбросить партию');
@@ -543,8 +612,8 @@ export default function LabelsScreen() {
       setBulkRunning(false);
     }
   }
-  async function runBulk() {
-    if (!admin || !session || bulkLock.current || !printerReady || print.pending || print.busy) return;
+  async function runBulk(retryJobId?: string) {
+    if (!admin || !session || bulkLock.current || print.pending || print.busy || (!retryJobId && !printerReady)) return;
     bulkLock.current = true;
     setBulkRunning(true);
     setBulkStatus('');
@@ -556,6 +625,7 @@ export default function LabelsScreen() {
       let batch: Batch;
       if (raw) batch = JSON.parse(raw) as Batch;
       else {
+        if (retryJobId) throw new Error('Сохранённая партия больше недоступна.');
         const entries: Entry[] = [];
         const date = madeAt;
         if (!date) throw new Error('Укажите дату изготовления');
@@ -583,6 +653,14 @@ export default function LabelsScreen() {
         batch = { entries, index: 0 };
         await AsyncStorage.setItem(key,JSON.stringify(batch));
       }
+      if (retryJobId) {
+        const stopped = batch.entries[batch.index];
+        if (stopped?.jobId !== retryJobId) throw new Error('Партия изменилась. Проверьте текущее задание.');
+        await verifyPrintRetry(retryJobId);
+        batch.entries[batch.index] = { ...stopped, id: retryJobId, jobId: undefined };
+        await AsyncStorage.setItem(key, JSON.stringify(batch));
+      }
+      setBulkRetryJobId(null);
       while (batch.index < batch.entries.length) {
         const e = batch.entries[batch.index];
         setBulkStatus('Задание ' + (batch.index + 1) + ' из ' + batch.entries.length + ': ' + e.label.restaurant + ' · ' + e.label.name);
@@ -593,7 +671,10 @@ export default function LabelsScreen() {
           await new Promise(resolve => setTimeout(resolve,2000));
           job = await fetchPrintJob(e.jobId);
         }
-        if (job.status !== 'submitted') throw new Error('Остановлено: ' + printStatusText(job.status) + '. Проверьте задание; повторная печать автоматически не выполняется.');
+        if (job.status !== 'submitted') {
+          if (canRetryPrint(job.status)) setBulkRetryJobId(job.job_id);
+          throw new Error('Остановлено: ' + (job.error_message || printStatusText(job.status)));
+        }
         batch.index++;
         await AsyncStorage.setItem(key,JSON.stringify(batch));
       }
@@ -891,6 +972,10 @@ export default function LabelsScreen() {
               print.busy ? 'Проверка…' : (print.job ? 'Проверить задание' : 'Повторить исходную отправку'),
               false,
               () => void print.refresh()
+            )}
+
+            {admin && !print.busy && print.job && canRetryPrint(print.job.status) && (
+              <PrintRetryButton key={print.job.job_id} onPress={() => void print.refresh(print.job?.job_id)} />
             )}
 
             {print.job &&
@@ -1385,6 +1470,9 @@ export default function LabelsScreen() {
       </ScrollView>
       {bulk && admin && <View style={{...panel,margin:8}}>
         {!!bulkStatus && <Text style={{color:colors.text}}>{bulkStatus}</Text>}
+        {!bulkRunning && !print.busy && !print.pending && bulkRetryJobId && !bulkResetConfirm && (
+          <PrintRetryButton key={bulkRetryJobId} onPress={() => void runBulk(bulkRetryJobId)} />
+        )}
         {!bulkRunning && (bulkResetConfirm ? <>
           <Text style={{color:colors.error}}>Сбросить сохранённую партию? Уже переданные Windows этикетки могут быть напечатаны. Проверьте их перед новой печатью.</Text>
           <Pressable accessibilityRole="button" onPress={() => void resetStoppedBulk()} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}><Text style={{ color: colors.text }}>Подтвердить сброс</Text></Pressable>
