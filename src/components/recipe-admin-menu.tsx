@@ -175,37 +175,13 @@ export function RecipeAdminMenu({
             />
           )}
 
-          {!recipe.archived_at && !confirm &&
-            statuses.map(item => (
-              <Pressable
-                key={item.value}
-                disabled={busy || recipe.status === item.value}
-                onPress={() => change('status', item.value)}
-                style={{
-                  padding: 10,
-                  borderRadius: 7,
-                  backgroundColor: colors.surface,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <View style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 5,
-                  backgroundColor: item.color,
-                }} />
-                <Text style={{
-                  flex: 1,
-                  color: item.color,
-                  fontSize: 14,
-                }}>{item.label}</Text>
-                {recipe.status === item.value &&
-                  <Text style={{ color: item.color }}>✓</Text>}
-              </Pressable>
-            ))
-          }
+          {!recipe.archived_at && !confirm && (
+            <>
+              <RecipeStatusChoice item={statuses[0]} current={recipe.status} busy={busy} onChange={change} />
+              <RecipeStatusChoice item={statuses[1]} current={recipe.status} busy={busy} onChange={change} />
+              <RecipeStatusChoice item={statuses[2]} current={recipe.status} busy={busy} onChange={change} />
+            </>
+          )}
 
           
 
@@ -270,4 +246,41 @@ export function RecipeAdminMenu({
       </View>
     </Modal>
   </>;
+}
+
+function RecipeStatusChoice({ item, current, busy, onChange }: {
+  item: { value: RecipeStatus; label: string; color: string };
+  current: RecipeStatus;
+  busy: boolean;
+  onChange: (action: 'status', status: RecipeStatus) => Promise<void>;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable
+      disabled={busy || current === item.value}
+      onPress={() => void onChange('status', item.value)}
+      style={{
+        padding: 10,
+        borderRadius: 7,
+        backgroundColor: colors.surface,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+      }}
+    >
+      <View style={{
+        width: 9,
+        height: 9,
+        borderRadius: 5,
+        backgroundColor: item.color,
+      }} />
+      <Text style={{
+        flex: 1,
+        color: item.color,
+        fontSize: 14,
+      }}>{item.label}</Text>
+      {current === item.value &&
+        <Text style={{ color: item.color }}>✓</Text>}
+    </Pressable>
+  );
 }
