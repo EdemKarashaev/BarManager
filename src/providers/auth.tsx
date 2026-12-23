@@ -4,6 +4,7 @@ import {
   withCacheLock,
 } from '@/lib/cache-lock';
 import { clearRecipeCache } from '@/lib/recipe-cache';
+import { clearLibraryCache } from '@/lib/library-cache';
 import {
   saveOfflineProfile,
   readOfflineProfile,
@@ -40,6 +41,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           void withCacheLock(oldUserId, async () => {
             await clearOfflineProfile(oldUserId).catch(() => {});
             await clearRecipeCache(oldUserId).catch(() => {});
+            await clearLibraryCache(oldUserId).catch(() => {});
           });
         }
 
@@ -96,6 +98,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           invalidateCache(userId);
           generation = cacheGeneration(userId);
           await clearRecipeCache(userId);
+          await clearLibraryCache(userId).catch(() => {});
         }
 
         if (!alive || generation !== cacheGeneration(userId)) return;
@@ -117,7 +120,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         : String(err);
 
       const networkFailure =
-        /failed to fetch|network request failed|networkerror|fetch failed|load failed|aborterror|aborted|timeout/i.test(message);
+        /failed to fetch|network request failed|networkerror|fetch failed|load failed|aborterror|aborted|timeout|нет подключения к серверу Bar Manager/i.test(message);
 
       if (networkFailure) {
         const cached = await readOfflineProfile(userId);
@@ -144,6 +147,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         await withCacheLock(userId, async () => {
           await clearOfflineProfile(userId).catch(() => {});
           await clearRecipeCache(userId).catch(() => {});
+          await clearLibraryCache(userId).catch(() => {});
         });
       }
 
@@ -163,6 +167,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await withCacheLock(userId, async () => {
         await clearOfflineProfile(userId);
         await clearRecipeCache(userId);
+        await clearLibraryCache(userId).catch(() => {});
       });
     }
 

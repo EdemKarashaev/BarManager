@@ -29,6 +29,7 @@
     "expo-updates": "~58.0.22",
     "expo-web-browser": "~58.0.8",
     "jszip": "^3.10.2",
+    "pdfjs-dist": "6.5.438",
     "pdfmake": "0.2.20",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -62,7 +63,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "release:android": "node scripts/release-android.mjs",
-    "build": "npm run build:web"
+    "build": "npm run build:web",
+    "prestart": "node scripts/prepare-library-pdf.mjs",
+    "preweb": "node scripts/prepare-library-pdf.mjs"
   },
   "private": true
 }

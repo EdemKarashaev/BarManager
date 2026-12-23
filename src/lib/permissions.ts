@@ -6,6 +6,8 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '@/providers/auth';
 import { supabase } from '@/lib/supabase';
+import { clearLibraryCache } from '@/lib/library-cache';
+import { invalidateCache, withCacheLock } from '@/lib/cache-lock';
 
 type PermissionMap = Record<string, number>;
 
@@ -49,6 +51,7 @@ export function PermissionsProvider(
 
     let alive = true;
     let busy = false;
+    let previousLibraryAccess: boolean | undefined;
 
     async function load() {
       if (!alive || busy || !key) return;
@@ -81,6 +84,14 @@ export function PermissionsProvider(
         }
 
         setResult({ key, values, cached: false });
+
+        const libraryAccess = (values.encyclopedia ?? 0) >= 1;
+        if (!libraryAccess && previousLibraryAccess !== false) {
+          // A revoked online permission must invalidate pending library downloads.
+          if (previousLibraryAccess === true) invalidateCache(userId!);
+          await withCacheLock(userId!, () => clearLibraryCache(userId!)).catch(() => {});
+        }
+        previousLibraryAccess = libraryAccess;
 
         await AsyncStorage.setItem(
           key,
@@ -123,7 +134,7 @@ export function PermissionsProvider(
         window.removeEventListener('focus', refresh);
       }
     };
-  }, [key, offline]);
+  }, [key, offline, userId]);
 
   const values =
     key && result?.key === key &&
@@ -132,7 +143,7 @@ export function PermissionsProvider(
       : null;
 
   const offlineSections = [
-    'home', 'recipes', 'prep_calculator'
+    'home', 'recipes', 'prep_calculator', 'encyclopedia'
   ];
 
   const access: Access = {

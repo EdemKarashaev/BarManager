@@ -52,3 +52,6 @@ backups/
 .theme-backup-*/
 
 BarManager-photo-import/
+
+# Local PDF reader assets (generated from pinned npm dependency)
+/public/library-pdf/

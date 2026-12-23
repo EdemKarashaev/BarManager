@@ -294,7 +294,7 @@ export default function HomeScreen() {
           }}>Автономный режим</Text>
 
           <Text style={{ color: colors.muted, fontSize: 13 }}>
-            Нет связи с сервером. Доступны сохранённые ТТК.
+            Нет связи с сервером. Доступны сохранённые ТТК и книги.
           </Text>
         </View>
 
@@ -317,6 +317,13 @@ export default function HomeScreen() {
             fontSize: 12,
             marginTop: 6,
           }}>Локальная база рецептур</Text>
+        </Pressable>}
+
+        {canRead('encyclopedia') && <Pressable
+          onPress={() => router.push('/encyclopedia')}
+          style={{ backgroundColor: colors.surface, borderRadius: 12, padding: 20, borderWidth: 1, borderColor: colors.accent }}>
+          <Text style={{ color: colors.text, fontSize: 20, fontWeight: '700' }}>Барная энциклопедия ›</Text>
+          <Text style={{ color: colors.muted, fontSize: 13, marginTop: 6 }}>Статьи и скачанные книги</Text>
         </Pressable>}
 
         <Pressable

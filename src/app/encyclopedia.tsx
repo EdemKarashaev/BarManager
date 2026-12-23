@@ -26,7 +26,7 @@ function validProgress(value: unknown): Progress {
 
 export default function EncyclopediaScreen() {
   const { colors } = useAppTheme();
-  const { session, staff } = useAuth();
+  const { session, staff, offline } = useAuth();
   const { canRead } = usePermissions();
   const userId = session?.user.id;
   const roleId = staff?.roleId;
@@ -40,7 +40,7 @@ export default function EncyclopediaScreen() {
   const [category, setCategory] = useState<CategoryId>();
   const [level, setLevel] = useState<Level>();
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState<'all' | 'favorites' | 'books'>('all');
+  const [mode, setMode] = useState<'all' | 'favorites' | 'books'>(offline ? 'books' : 'all');
   const [selected, setSelected] = useState<Article>();
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading', rows: [] });
   const [retryCatalog, setRetryCatalog] = useState(0);
@@ -71,7 +71,9 @@ export default function EncyclopediaScreen() {
   useFocusEffect(useCallback(() => {
     void retryCatalog;
     setCatalog({ state: 'loading', rows: [] });
-    if (!recipeAccess || !userId || roleId == null) return;
+    if (offline || !recipeAccess || !userId || roleId == null) {
+      setCatalog({ state: 'ready', rows: [] }); return;
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     let alive = true;
@@ -95,7 +97,7 @@ export default function EncyclopediaScreen() {
       if (alive) setCatalog({ state: 'error', rows: [] });
     }).finally(() => clearTimeout(timeout));
     return () => { alive = false; clearTimeout(timeout); controller.abort(); };
-  }, [recipeAccess, userId, roleId, retryCatalog]));
+  }, [recipeAccess, userId, roleId, retryCatalog, offline]));
 
   const visible = useMemo(() => searchArticles(query, category, level)
     .filter(article => mode !== 'favorites' || progress.favorites.includes(article.id)),
