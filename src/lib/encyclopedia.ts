@@ -1,5 +1,8 @@
 import { articleDetails } from './encyclopedia-details.ts';
 import { techniqueArticles } from './encyclopedia-techniques.ts';
+import { libraryLessons } from './encyclopedia-library-lessons.ts';
+import { restaurantLessons } from './encyclopedia-restaurant-lessons.ts';
+import { decorateLesson } from './encyclopedia-visuals.ts';
 
 export const categories = [
   { id: 'basics', title: 'Основы барного мастерства', icon: '🥄', description: 'Инвентарь, техники, лёд и баланс' },
@@ -23,12 +26,19 @@ const books = {
   coffee: { title: 'The World Atlas of Coffee', author: 'James Hoffmann' },
 } satisfies Record<string, Book>;
 export type RecipeReference = { title: string; aliases?: readonly string[]; application: string };
+export type LessonImage = 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine' | 'measure' | 'citrus' | 'cordial' | 'glass' | 'hot' | 'station' | 'gin' | 'negroni' | 'fermentation' | 'guest' | 'espresso' | 'strain';
+export type LessonVisual = {
+  image: LessonImage; caption: string;
+  detail?: { image: LessonImage; caption: string };
+  cards: readonly { label: string; value: string; detail: string }[];
+  flow: readonly string[];
+};
 export type Article = {
   id: string; category: CategoryId; title: string; level: Level; minutes: number;
   summary: string; sections: readonly { title: string; text: string }[];
   source: Book; sourceNote: string; quote?: { original: string; translation: string };
   recipes: readonly RecipeReference[];
-  practice: string; errors: readonly string[];
+  practice: string; errors: readonly string[]; visual?: LessonVisual;
 };
 const coreArticles: readonly Article[] = [
   {
@@ -194,11 +204,24 @@ const coreArticles: readonly Article[] = [
     errors: ['Использовать истёкший срок хранения.', 'Перемаркировывать без основания.', 'Заменять ТТК учебной статьёй.'],
   },
 ];
-export const articles: readonly Article[] = [...coreArticles, ...techniqueArticles].map(article => ({
-  ...article,
-  minutes: Math.max(5, Math.ceil((article.sections.concat(articleDetails[article.id] ?? []).map(section => section.text).join(' ').split(/\s+/).length)/120)),
-  sections: [...article.sections, ...(articleDetails[article.id] ?? [])],
-}));
+const revisions = new Map(libraryLessons.map(article => [article.id, article]));
+const originalIds = new Set(coreArticles.map(article => article.id));
+const revised = coreArticles.map(original => {
+  const revision = revisions.get(original.id);
+  if (!revision) return original;
+  const recipeNames = new Set(revision.recipes.map(recipe => normalize(recipe.title)));
+  return { ...revision, level: original.level,
+    recipes: [...revision.recipes, ...original.recipes.filter(recipe => !recipeNames.has(normalize(recipe.title)))],
+  };
+});
+export const articles: readonly Article[] = [
+  ...revised, ...techniqueArticles, ...libraryLessons.filter(article => !originalIds.has(article.id)), ...restaurantLessons,
+].map(article => {
+  const sections = [...article.sections, ...(article.visual ? [] : articleDetails[article.id] ?? [])];
+  return decorateLesson({ ...article, sections,
+    minutes: Math.max(5, Math.ceil(sections.map(section => section.text).join(' ').split(/\s+/).length / 120)),
+  });
+});
 export type RecipeLink = {
   id: number; name: string | null; status: string; admin_only: boolean;
   archived_at: string | null; source_sheet?: string | null;
@@ -223,3 +246,4 @@ export function searchArticles(query: string, category?: CategoryId, level?: Lev
     return words.every(word => corpus.includes(word));
   });
 }
+

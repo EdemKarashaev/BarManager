@@ -56,3 +56,18 @@ test('five technique lessons remain searchable with their original levels and re
     assert.ok(searchArticles(recipe, 'basics', level).includes(lesson));
   }
 });
+
+test('all 25 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
+  assert.equal(articles.length, 25);
+  for (const article of articles) {
+    assert.ok(article.visual, article.id);
+    assert.ok(article.visual.detail, article.id);
+    assert.notEqual(article.visual.image, article.visual.detail.image, article.id);
+    assert.equal(article.visual.cards.length, 3, article.id);
+    assert.equal(article.visual.flow.length, 4, article.id);
+    assert.ok(article.visual.cards.every(item => item.label && item.value && item.detail));
+  }
+  for (const id of ['jigger-accuracy','citrus-aromas','tea-cordials','glass-garnish','hot-bar']) {
+    assert.ok(articles.some(article => article.id === id && article.recipes.length >= 3));
+  }
+});
