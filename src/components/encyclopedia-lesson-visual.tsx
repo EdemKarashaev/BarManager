@@ -1,0 +1,72 @@
+import { Image } from 'expo-image';
+import { StyleSheet, Text, View } from 'react-native';
+import type { Article } from '@/lib/encyclopedia';
+import { useAppTheme } from '@/providers/theme';
+
+const photos = {
+  shake: require('../../assets/encyclopedia/lessons/shake.jpg'),
+  ice: require('../../assets/encyclopedia/lessons/ice.jpg'),
+  garden: require('../../assets/encyclopedia/lessons/garden.jpg'),
+  aperitif: require('../../assets/encyclopedia/lessons/aperitif.jpg'),
+  infusion: require('../../assets/encyclopedia/lessons/infusion.jpg'),
+  milk: require('../../assets/encyclopedia/lessons/milk.jpg'),
+  coffee: require('../../assets/encyclopedia/lessons/coffee.jpg'),
+  wine: require('../../assets/encyclopedia/lessons/wine.jpg'),
+} as const;
+type Visual = NonNullable<Article['visual']>;
+const palette = [
+  { bg: '#FCE8C7', ink: '#63390C' },
+  { bg: '#DCEDE5', ink: '#21503A' },
+  { bg: '#F4DDE4', ink: '#70283E' },
+];
+
+export function LessonPhoto({ visual, thumb = false }: { visual: Visual; thumb?: boolean }) {
+  const { colors } = useAppTheme();
+  return <View style={thumb ? styles.thumbnail : styles.photoWrap}>
+    <Image source={photos[visual.image]} contentFit="cover" style={thumb ? styles.thumbImage : styles.photo}
+      accessibilityLabel={visual.caption} />
+    {!thumb && <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>{visual.caption}</Text>}
+  </View>;
+}
+
+export function LessonReferenceCards({ visual }: { visual: Visual }) {
+  return <View style={styles.cards} accessibilityLabel="Ключевые ориентиры">
+    {visual.cards.map((card, index) => {
+      const color = palette[index % palette.length];
+      return <View key={card.label} style={[styles.fact, { backgroundColor: color.bg }]}>
+        <Text style={[styles.factLabel, { color: color.ink }]}>{card.label}</Text>
+        <Text style={[styles.factValue, { color: color.ink }]}>{card.value}</Text>
+        <Text style={[styles.factDetail, { color: color.ink }]}>{card.detail}</Text>
+      </View>;
+    })}
+  </View>;
+}
+
+export function LessonFlow({ visual }: { visual: Visual }) {
+  const { colors } = useAppTheme();
+  return <View style={[styles.flow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Рабочая последовательность</Text>
+    {visual.flow.map((step, index) => <View key={step} style={styles.stepRow}>
+      <View style={styles.marker}>
+        <Text style={{ color: '#36220B', fontWeight: '800', fontSize: 13 }}>{index + 1}</Text>
+      </View>
+      <Text style={{ color: colors.text, fontSize: 15, lineHeight: 22, flex: 1 }}>{step}</Text>
+    </View>)}
+    <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>Учебная схема: точные параметры и порядок — в действующей ТТК.</Text>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  photoWrap: { gap: 5 },
+  photo: { aspectRatio: 1.5, width: '100%', borderRadius: 14, backgroundColor: '#433321' },
+  thumbnail: { width: 82, height: 82 },
+  thumbImage: { width: '100%', height: '100%', borderRadius: 10, backgroundColor: '#433321' },
+  cards: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  fact: { flexGrow: 1, flexBasis: 135, borderRadius: 12, padding: 12, gap: 4, minWidth: 130 },
+  factLabel: { fontSize: 11, letterSpacing: 0.6, fontWeight: '800' },
+  factValue: { fontSize: 23, lineHeight: 29, fontWeight: '800' },
+  factDetail: { fontSize: 13, lineHeight: 18 },
+  flow: { borderWidth: 1, borderRadius: 14, padding: 15, gap: 10 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  marker: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#E8B96E', alignItems: 'center', justifyContent: 'center' },
+});

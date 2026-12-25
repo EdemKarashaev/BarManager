@@ -38,3 +38,18 @@ test('recipe links require exact normalized name or explicit alias and active ac
     {...active,id:5,name:'Клубника МилкПанч П/Ф'}, {...active,id:6,name:'Клубника МилкПанч другой'}, {...active,id:7,status:'coming_soon'}];
   assert.deepEqual(linkedRecipes(ref, rows).map(r => r.id), [1,5]);
 });
+
+
+test('illustrated library lessons have unique images, useful cards, sources and workflow', () => {
+  const lessons = articles.filter(article => article.visual);
+  assert.equal(lessons.length, 8);
+  assert.equal(new Set(lessons.map(article => article.visual.image)).size, 8);
+  for (const article of lessons) {
+    assert.ok(article.sourceNote.includes('стр.'));
+    assert.ok(article.visual.caption && article.visual.cards.length === 3);
+    assert.ok(article.visual.flow.length === 4);
+    assert.ok(article.sections.length >= 6 && article.recipes.length >= 3 || article.id === 'milk-punch');
+  }
+  assert.ok(searchArticles('аперитив').some(article => article.id === 'aperitif-culture'));
+  assert.ok(searchArticles('танины').some(article => article.id === 'wine-sensory'));
+});
