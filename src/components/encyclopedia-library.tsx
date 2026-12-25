@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { addBook, archiveBook, downloadLibraryBook, fetchLibrary, updateBook, type LibraryBook } from '@/lib/encyclopedia-library';
+import { addBook, archiveBook, deleteBook, exportLibraryPdf, downloadLibraryBook, fetchLibrary, updateBook, type LibraryBook } from '@/lib/encyclopedia-library';
 import { LibraryBookReader } from '@/components/library-book-reader';
 import { cacheGeneration, withCacheLock } from '@/lib/cache-lock';
 import { localBooks, reconcileLocalBooks, removeLocalBook } from '@/lib/library-cache';
@@ -34,6 +34,8 @@ export function EncyclopediaLibrary() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<string>();
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [metadata, setMetadata] = useState<BookMetadata>(empty);
@@ -142,6 +144,36 @@ export function EncyclopediaLibrary() {
     } finally { task.current = null; lock.current = false; setBusy(false); setTaskLabel(''); }
   }
 
+  async function downloadPdf(book: LibraryBook) {
+    if (!read || offline || lock.current) return;
+    lock.current = true; setBusy(true); setError(''); setNotice('');
+    const controller = new AbortController(); task.current = controller;
+    setTaskLabel(Platform.OS === 'android' ? 'Выберите папку для PDF (Загрузки или вложенная папка)…' : 'Скачивание оригинала PDF…');
+    try {
+      const result = await exportLibraryPdf(scope, book, controller.signal);
+      if (result === 'downloaded') setNotice(Platform.OS === 'web' ? 'PDF передан браузеру для скачивания.' : 'PDF сохранён в выбранной папке.');
+      if (result === 'shared') setNotice('Для сохранения PDF выберите «Сохранить в Файлы».');
+    } catch (e) { if (!controller.signal.aborted) setError(errorMessage(e)); }
+    finally { task.current = null; lock.current = false; setBusy(false); setTaskLabel(''); }
+  }
+
+  function removeBook(book: LibraryBook) {
+    if (!admin || offline || !confirmDelete || confirmDelete !== book.id) return;
+    setConfirmDelete(undefined); setNotice('');
+    void mutate(async () => {
+      try { await deleteBook(book); }
+      catch (e) {
+        setRevision(value => value + 1);
+        throw new Error('Не удалось завершить удаление. Если книга скрыта, повторите удаление: ' + errorMessage(e));
+      }
+      setBooks(previous => previous.filter(item => item.id !== book.id));
+      setLocal(previous => previous.filter(item => item.book.id !== book.id));
+      setReading(previous => previous === book.id ? undefined : previous);
+      await withCacheLock(scope.userId, () => removeLocalBook(scope, book.id)).catch(() => {});
+      setNotice('Книга удалена из библиотеки.');
+    });
+  }
+
   async function removeDownload(book: LibraryBook) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
@@ -202,6 +234,7 @@ export function EncyclopediaLibrary() {
       <LibraryButton label="Отменить операцию" disabled={false} onPress={() => task.current?.abort()} />
     </View>}
     {!!loadError && <View style={panel}><Text style={muted}>{loadError}</Text><LibraryButton label="Повторить" disabled={busy} onPress={() => setRevision(value => value + 1)} /></View>}
+    {!!notice && <Text accessibilityRole="alert" style={muted}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
     {loading ? <ActivityIndicator color={colors.primary} /> : visible.length === 0 ? <View style={panel}>
       <Text style={heading}>{offline ? 'Нет скачанных книг' : 'Пока здесь нет книг'}</Text>
@@ -213,7 +246,7 @@ export function EncyclopediaLibrary() {
         <Text style={heading}>{book.title}</Text>
         {!!book.author && <Text style={muted}>{book.author}</Text>}
         {!!book.description && <Text selectable style={text}>{book.description}</Text>}
-        <Text style={muted}>{manifest ? `PDF · ${manifest.pages} стр. · ${(manifest.bytes / 1048576).toFixed(1)} МБ` : 'Книга не подготовлена для чтения'}{book.is_archived ? ' · Скрыта' : ''}</Text>
+        <Text style={muted}>{manifest ? `PDF · ${manifest.pages} стр. · ${(manifest.bytes / 1048576).toFixed(1)} МБ` : 'Книга не подготовлена для чтения'}{book.delete_pending ? ' · Удаление не завершено' : book.is_archived ? ' · Скрыта' : ''}</Text>
         {saved && manifest && <>
           <Text style={{ color: colors.success, fontSize: 13, fontWeight: '600' }}>✓ Скачано · страница {saved.page} из {manifest.pages}</Text>
           <View style={{ height: 5, backgroundColor: colors.border, borderRadius: 3 }}>
@@ -224,11 +257,20 @@ export function EncyclopediaLibrary() {
           {!book.is_archived && manifest && (saved
             ? <LibraryButton label={saved.page > 1 ? 'Продолжить чтение' : 'Читать'} disabled={busy} onPress={() => setReading(book.id)} primary />
             : <LibraryButton label="Скачать для чтения" disabled={busy || offline} onPress={() => void download(book)} primary />)}
+          {!book.is_archived && book.mime_type === 'application/pdf' && <LibraryButton label="Скачать PDF" disabled={busy || offline} onPress={() => void downloadPdf(book)} />}
           {saved && <LibraryButton label="Удалить с устройства" disabled={busy} onPress={() => void removeDownload(book)} />}
           {saved && !offline && <LibraryButton label="Скачать заново" disabled={busy} onPress={() => void download(book)} />}
-          {admin && <LibraryButton label="Редактировать" disabled={busy} onPress={() => start(book)} />}
-          {admin && <LibraryButton label={book.is_archived ? 'Восстановить' : 'Скрыть'} disabled={busy} onPress={() => void mutate(() => archiveBook(book.id, !book.is_archived))} />}
+          {admin && !book.delete_pending && <LibraryButton label="Редактировать" disabled={busy} onPress={() => start(book)} />}
+          {admin && <LibraryButton label={book.delete_pending ? "Повторить удаление" : "Удалить книгу"} disabled={busy || offline} onPress={() => setConfirmDelete(book.id)} />}
+          {admin && !book.delete_pending && <LibraryButton label={book.is_archived ? 'Восстановить' : 'Скрыть'} disabled={busy} onPress={() => void mutate(() => archiveBook(book.id, !book.is_archived))} />}
         </View>
+        {admin && confirmDelete === book.id && <View style={{ gap: 8 }}>
+          <Text style={{ color: colors.error }}>Удалить «{book.title}» из общей библиотеки? Это действие нельзя отменить. Уже экспортированные PDF останутся на устройствах.</Text>
+          <View style={styles.actions}>
+            <LibraryButton label="Удалить окончательно" disabled={busy || offline} onPress={() => removeBook(book)} />
+            <LibraryButton label="Отмена" disabled={busy} onPress={() => setConfirmDelete(undefined)} />
+          </View>
+        </View>}
       </View>;
     })}
   </View>;
@@ -248,3 +290,4 @@ const styles = StyleSheet.create({
   button: { borderWidth: 1, borderRadius: 9, alignItems: 'center', justifyContent: 'center', minHeight: 42, paddingHorizontal: 13, paddingVertical: 9 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
 });
+

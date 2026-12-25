@@ -9,7 +9,7 @@ export type LibraryScope = { userId: string; roleId: number };
 export type LibraryBook = {
   id: string; title: string; author: string; description: string;
   storage_path: string; file_name: string; size_bytes: number; mime_type: string;
-  is_archived: boolean; reader_manifest: ReaderManifest | null;
+  is_archived: boolean; delete_pending?: boolean; reader_manifest: ReaderManifest | null;
 };
 export type LocalBook = { book: LibraryBook; page: number; savedAt: number };
 
@@ -46,4 +46,18 @@ export function pagePart(manifest: ReaderManifest, page: number) {
 export function validatePdfFile(file: { name: string; size: number }) {
   if (!/\.pdf$/i.test(file.name) || file.name.length > 255) throw new Error('Выберите книгу в формате PDF.');
   if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 50 * 1024 * 1024) throw new Error('Размер PDF — до 50 МБ.');
+}
+
+
+// Page edges are invisible tap targets; the centre toggles the reader chrome.
+export function readerTap(x: number, width: number, zoom: number): 'previous' | 'next' | 'toggle' {
+  if (!Number.isFinite(x) || !Number.isFinite(width) || width <= 0 || zoom > 1) return 'toggle';
+  if (x <= width * 0.22) return 'previous';
+  if (x >= width * 0.78) return 'next';
+  return 'toggle';
+}
+
+export function pdfDownloadName(fileName: string) {
+  const base = fileName.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/^[.]+|[.]+$/g, '').slice(0, 150);
+  return (base || 'book') + '.pdf';
 }

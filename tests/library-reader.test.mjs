@@ -44,3 +44,18 @@ test('administrator PDF picker rejects unsupported formats, empty or oversized f
   assert.throws(() => validatePdfFile({name: 'book.pdf', size: 0}));
   assert.throws(() => validatePdfFile({name: 'book.pdf', size: 50 * 1024 * 1024 + 1}));
 });
+
+
+test('invisible page edges turn pages, centre toggles chrome; zoom disables turning', async () => {
+  const { readerTap } = await import('../src/lib/library-reader-model.ts');
+  assert.equal(readerTap(0, 400, 1), 'previous');
+  assert.equal(readerTap(200, 400, 1), 'toggle');
+  assert.equal(readerTap(399, 400, 1), 'next');
+  assert.equal(readerTap(399, 400, 2), 'toggle');
+});
+test('original PDF file names retain Cyrillic and cannot escape folders', async () => {
+  const { pdfDownloadName } = await import('../src/lib/library-reader-model.ts');
+  assert.equal(pdfDownloadName('Барная книга.PDF'), 'Барная книга.pdf');
+  assert.equal(pdfDownloadName('../bad:name.pdf'), '_bad_name.pdf');
+  assert.equal(pdfDownloadName('.pdf'), 'book.pdf');
+});
