@@ -42,7 +42,8 @@ test('administrator PDF picker rejects unsupported formats, empty or oversized f
   assert.doesNotThrow(() => validatePdfFile({name: 'Барная книга.PDF', size: 1024}));
   assert.throws(() => validatePdfFile({name: 'book.epub', size: 1024}));
   assert.throws(() => validatePdfFile({name: 'book.pdf', size: 0}));
-  assert.throws(() => validatePdfFile({name: 'book.pdf', size: 50 * 1024 * 1024 + 1}));
+  assert.doesNotThrow(() => validatePdfFile({name: 'book.pdf', size: 200 * 1024 * 1024}));
+  assert.throws(() => validatePdfFile({name: 'book.pdf', size: 200 * 1024 * 1024 + 1}));
 });
 
 
@@ -58,4 +59,27 @@ test('original PDF file names retain Cyrillic and cannot escape folders', async 
   assert.equal(pdfDownloadName('Барная книга.PDF'), 'Барная книга.pdf');
   assert.equal(pdfDownloadName('../bad:name.pdf'), '_bad_name.pdf');
   assert.equal(pdfDownloadName('.pdf'), 'book.pdf');
+});
+
+test('large PDFs split into ordered bounded parts without changing length', async () => {
+  const { originalPartSizes, originalPartPath, ORIGINAL_PART_BYTES, MAX_ORIGINAL_BYTES } = await import('../src/lib/library-reader-model.ts');
+  for (const size of [1, ORIGINAL_PART_BYTES, ORIGINAL_PART_BYTES + 1, 50 * 1048576 + 1, MAX_ORIGINAL_BYTES]) {
+    const parts = originalPartSizes(size);
+    assert.equal(parts.reduce((a,b) => a+b, 0), size);
+    assert.ok(parts.every(n => n > 0 && n <= ORIGINAL_PART_BYTES));
+  }
+  assert.equal(originalPartPath(id, 49), id + '/000050.bin');
+  assert.throws(() => originalPartPath(id, 50));
+  assert.throws(() => originalPartPath('../bad', 0));
+});
+test('partial cache counts only saved parts; legacy downloads remain complete', async () => {
+  const { cachedBookBytes, cachedIndices, isFullyDownloaded, firstPageOfPart } = await import('../src/lib/library-reader-model.ts');
+  const record = { book: { id, reader_manifest: manifest }, page: 4, savedAt: 0 };
+  assert.equal(isFullyDownloaded(record), true);
+  assert.equal(cachedBookBytes(record), 4200);
+  const partial = { ...record, downloaded: false, cachedParts: [2, 2, -1, 7, 0] };
+  assert.equal(isFullyDownloaded(partial), false);
+  assert.deepEqual(cachedIndices(partial), [2, 0]);
+  assert.equal(cachedBookBytes(partial), 3200);
+  assert.deepEqual([0,1,2].map(i => firstPageOfPart(manifest, i)), [1,3,4]);
 });

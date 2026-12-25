@@ -1,4 +1,9 @@
 export const READER_BUCKET = 'encyclopedia-book-pages';
+export const ORIGINAL_PARTS_BUCKET = 'encyclopedia-original-parts';
+export const SINGLE_PDF_BYTES = 50 * 1024 * 1024;
+export const MAX_ORIGINAL_BYTES = 200 * 1024 * 1024;
+export const ORIGINAL_PART_BYTES = 4 * 1024 * 1024;
+export const STREAM_CACHE_BYTES = 64 * 1024 * 1024;
 export const MAX_PART_BYTES = 2 * 1024 * 1024;
 export const MAX_READER_BYTES = 250 * 1024 * 1024;
 export const MAX_PAGES = 1000;
@@ -11,7 +16,30 @@ export type LibraryBook = {
   storage_path: string; file_name: string; size_bytes: number; mime_type: string;
   is_archived: boolean; delete_pending?: boolean; reader_manifest: ReaderManifest | null;
 };
-export type LocalBook = { book: LibraryBook; page: number; savedAt: number };
+// Legacy records (without downloaded) are fully downloaded.
+export type LocalBook = { book: LibraryBook; page: number; savedAt: number; downloaded?: boolean; cachedParts?: number[] };
+export const isFullyDownloaded = (record: LocalBook) => record.downloaded !== false;
+export function cachedIndices(record: LocalBook) {
+  const parts = record.book.reader_manifest?.parts ?? [];
+  if (isFullyDownloaded(record)) return parts.map((_, index) => index);
+  return [...new Set((Array.isArray(record.cachedParts) ? record.cachedParts : []).filter(index => Number.isInteger(index) && index >= 0 && index < parts.length))];
+}
+export function cachedBookBytes(record: LocalBook) {
+  return cachedIndices(record).reduce((sum, index) => sum + (record.book.reader_manifest?.parts[index]?.bytes ?? 0), 0);
+}
+export function originalPartSizes(size: number) {
+  if (!Number.isSafeInteger(size) || size < 1 || size > MAX_ORIGINAL_BYTES) throw new Error('Некорректный размер PDF.');
+  return Array.from({ length: Math.ceil(size / ORIGINAL_PART_BYTES) }, (_, index) => Math.min(ORIGINAL_PART_BYTES, size - index * ORIGINAL_PART_BYTES));
+}
+export function originalPartPath(bookId: string, index: number) {
+  if (!isBookId(bookId) || !Number.isInteger(index) || index < 0 || index >= MAX_ORIGINAL_BYTES / ORIGINAL_PART_BYTES) throw new Error('Некорректная часть PDF.');
+  return bookId + '/' + String(index + 1).padStart(6, '0') + '.bin';
+}
+export function firstPageOfPart(manifest: ReaderManifest, index: number) {
+  if (!validManifest(manifest) || !Number.isInteger(index) || index < 0 || index >= manifest.parts.length) throw new Error('Некорректная часть книги.');
+  return 1 + manifest.parts.slice(0, index).reduce((sum, part) => sum + part.pages, 0);
+}
+
 
 export function isBookId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
@@ -45,7 +73,7 @@ export function pagePart(manifest: ReaderManifest, page: number) {
 }
 export function validatePdfFile(file: { name: string; size: number }) {
   if (!/\.pdf$/i.test(file.name) || file.name.length > 255) throw new Error('Выберите книгу в формате PDF.');
-  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 50 * 1024 * 1024) throw new Error('Размер PDF — до 50 МБ.');
+  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_ORIGINAL_BYTES) throw new Error('Размер PDF — до 200 МБ.');
 }
 
 

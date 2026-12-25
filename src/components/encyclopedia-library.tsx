@@ -4,8 +4,8 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 import { addBook, archiveBook, deleteBook, exportLibraryPdf, downloadLibraryBook, fetchLibrary, updateBook, type LibraryBook } from '@/lib/encyclopedia-library';
 import { LibraryBookReader } from '@/components/library-book-reader';
 import { cacheGeneration, withCacheLock } from '@/lib/cache-lock';
-import { localBooks, reconcileLocalBooks, removeLocalBook } from '@/lib/library-cache';
-import { validatePdfFile, validManifest, type LocalBook } from '@/lib/library-reader-model';
+import { localBooks, reconcileLocalBooks, removeLocalBook, readingBookmark, clearStreamingCache } from '@/lib/library-cache';
+import { validatePdfFile, validManifest, cachedBookBytes, isFullyDownloaded, type LocalBook } from '@/lib/library-reader-model';
 import { type BookMetadata } from '@/lib/encyclopedia-library-model';
 import { usePermissions } from '@/lib/permissions';
 import { useAuth } from '@/providers/auth';
@@ -29,7 +29,7 @@ export function EncyclopediaLibrary() {
   const admin = read && !!staff?.isAdmin && canManage('encyclopedia');
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [local, setLocal] = useState<LocalBook[]>([]);
-  const [reading, setReading] = useState<string>();
+  const [reading, setReading] = useState<{ id: string; page: number }>();
   const [taskLabel, setTaskLabel] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -46,7 +46,9 @@ export function EncyclopediaLibrary() {
   useEffect(() => () => { task.current?.abort(); }, []);
   const pageChanged = useCallback((id: string, page: number) => {
     setLocal(previous => previous.map(item => item.book.id === id ? { ...item, page } : item));
-  }, []);
+    const generation = cacheGeneration(scope.userId);
+    void localBooks(scope).then(items => { if (generation === cacheGeneration(scope.userId)) setLocal(items); }).catch(() => {});
+  }, [scope]);
 
   useFocusEffect(useCallback(() => {
     void revision; void admin;
@@ -137,7 +139,7 @@ export function EncyclopediaLibrary() {
       }
       const record = await downloadLibraryBook(scope, book, (done, total) => setTaskLabel(`Скачивание: ${Math.round(100 * done / total)}%`), controller.signal);
       setLocal(previous => [...previous.filter(item => item.book.id !== book.id), record]);
-      setReading(record.book.id);
+      setReading({ id: book.id, page: record.page });
     } catch (e) {
       if (!controller.signal.aborted) setError(errorMessage(e));
       setLocal(await localBooks(scope).catch(() => []));
@@ -168,7 +170,7 @@ export function EncyclopediaLibrary() {
       }
       setBooks(previous => previous.filter(item => item.id !== book.id));
       setLocal(previous => previous.filter(item => item.book.id !== book.id));
-      setReading(previous => previous === book.id ? undefined : previous);
+      setReading(previous => previous?.id === book.id ? undefined : previous);
       await withCacheLock(scope.userId, () => removeLocalBook(scope, book.id)).catch(() => {});
       setNotice('Книга удалена из библиотеки.');
     });
@@ -193,12 +195,38 @@ export function EncyclopediaLibrary() {
 
   if (!read) return null;
   const visible = books.filter(book => !book.is_archived || admin);
-  const readRecord = local.find(item => item.book.id === reading && visible.some(book => book.id === reading && !book.is_archived));
+  const readBook = visible.find(book => book.id === reading?.id && !book.is_archived);
+  const readRecord = readBook && reading ? { book: readBook, page: reading.page, savedAt: 0 } : undefined;
+  const cacheBytes = local.filter(item => !isFullyDownloaded(item)).reduce((sum, item) => sum + cachedBookBytes(item), 0);
+  const fullBytes = local.filter(isFullyDownloaded).reduce((sum, item) => sum + cachedBookBytes(item), 0);
+  async function openBook(book: LibraryBook) {
+    if (lock.current) return;
+    const generation = cacheGeneration(scope.userId);
+    try {
+      const page = await readingBookmark(scope, book);
+      if (generation === cacheGeneration(scope.userId)) setReading({ id: book.id, page });
+    } catch (e) { setError(errorMessage(e)); }
+  }
+  async function clearCache() {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    try {
+      await clearStreamingCache(scope);
+      const items = await localBooks(scope);
+      setLocal(items);
+      if (offline) setBooks(items.map(item => item.book));
+    } catch (e) { setError(errorMessage(e)); }
+    finally { lock.current = false; setBusy(false); }
+  }
 
   return <View style={{ gap: 12 }}>
     <Text accessibilityRole="header" style={heading}>Барная библиотека</Text>
-    <Text style={muted}>{offline ? 'Автономный режим · скачанные книги' : 'Загружайте книги на устройство и продолжайте чтение с последней страницы.'}</Text>
-    {readRecord && <LibraryBookReader key={readRecord.book.id} scope={scope} record={readRecord} onClose={() => setReading(undefined)} onPage={pageChanged} />}
+    <Text style={muted}>{offline ? 'Автономный режим · скачанные книги' : 'Читайте сразу через интернет или скачайте всю книгу для офлайн-доступа.'}</Text>
+    {readRecord && <LibraryBookReader key={readRecord.book.id} scope={scope} record={readRecord} offline={offline} onClose={() => setReading(undefined)} onPage={pageChanged} />}
+    <View style={panel}>
+      <Text style={muted}>На устройстве: {(fullBytes / 1048576).toFixed(1)} МБ офлайн · {(cacheBytes / 1048576).toFixed(1)} МБ временный кеш</Text>
+      <LibraryButton label="Очистить кеш чтения" disabled={busy || cacheBytes === 0} onPress={() => void clearCache()} />
+    </View>
     {admin && !editing && Platform.OS === 'web' && <LibraryButton label="＋ Добавить книгу" disabled={busy} onPress={() => start()} primary />}
     {admin && Platform.OS !== 'web' && <Text style={muted}>Добавление PDF — в веб-версии. Здесь доступны скачивание, чтение и редактирование описаний.</Text>}
     {admin && editing && <View style={panel}>
@@ -213,7 +241,7 @@ export function EncyclopediaLibrary() {
       <TextInput value={metadata.description} editable={!busy} maxLength={4000} multiline accessibilityLabel="Описание книги"
         onChangeText={description => setMetadata(value => ({ ...value, description }))} style={[...inputStyle, { minHeight: 100, textAlignVertical: 'top' }]} />
       {editing === 'new' && Platform.OS === 'web' && <>
-        <Text style={muted}>Файл PDF · до 50 МБ и 1000 страниц</Text>
+        <Text style={muted}>Файл PDF · до 200 МБ и 1000 страниц</Text>
         <input type="file" aria-label="Файл книги" accept=".pdf,application/pdf" disabled={busy}
           style={{ color: colors.text, fontSize: 14, maxWidth: '100%' }}
           onChange={event => {
@@ -248,18 +276,17 @@ export function EncyclopediaLibrary() {
         {!!book.description && <Text selectable style={text}>{book.description}</Text>}
         <Text style={muted}>{manifest ? `PDF · ${manifest.pages} стр. · ${(manifest.bytes / 1048576).toFixed(1)} МБ` : 'Книга не подготовлена для чтения'}{book.delete_pending ? ' · Удаление не завершено' : book.is_archived ? ' · Скрыта' : ''}</Text>
         {saved && manifest && <>
-          <Text style={{ color: colors.success, fontSize: 13, fontWeight: '600' }}>✓ Скачано · страница {saved.page} из {manifest.pages}</Text>
+          <Text style={{ color: colors.success, fontSize: 13, fontWeight: '600' }}>{isFullyDownloaded(saved) ? '✓ Скачано полностью' : 'Кеш: ' + (cachedBookBytes(saved) / 1048576).toFixed(1) + ' МБ'} · страница {saved.page} из {manifest.pages}</Text>
           <View style={{ height: 5, backgroundColor: colors.border, borderRadius: 3 }}>
             <View style={{ height: 5, borderRadius: 3, backgroundColor: colors.primary, width: `${100 * saved.page / manifest.pages}%` }} />
           </View>
         </>}
         <View style={styles.actions}>
-          {!book.is_archived && manifest && (saved
-            ? <LibraryButton label={saved.page > 1 ? 'Продолжить чтение' : 'Читать'} disabled={busy} onPress={() => setReading(book.id)} primary />
-            : <LibraryButton label="Скачать для чтения" disabled={busy || offline} onPress={() => void download(book)} primary />)}
+          {!book.is_archived && manifest && <LibraryButton label={saved && saved.page > 1 ? 'Продолжить чтение' : 'Читать'} disabled={busy || (offline && !saved)} onPress={() => void openBook(book)} primary />}
+          {!book.is_archived && manifest && (!saved || !isFullyDownloaded(saved)) && <LibraryButton label="Скачать для офлайн" disabled={busy || offline} onPress={() => void download(book)} />}
           {!book.is_archived && book.mime_type === 'application/pdf' && <LibraryButton label="Скачать PDF" disabled={busy || offline} onPress={() => void downloadPdf(book)} />}
           {saved && <LibraryButton label="Удалить с устройства" disabled={busy} onPress={() => void removeDownload(book)} />}
-          {saved && !offline && <LibraryButton label="Скачать заново" disabled={busy} onPress={() => void download(book)} />}
+          {saved && isFullyDownloaded(saved) && !offline && <LibraryButton label="Проверить офлайн-копию" disabled={busy} onPress={() => void download(book)} />}
           {admin && !book.delete_pending && <LibraryButton label="Редактировать" disabled={busy} onPress={() => start(book)} />}
           {admin && <LibraryButton label={book.delete_pending ? "Повторить удаление" : "Удалить книгу"} disabled={busy || offline} onPress={() => setConfirmDelete(book.id)} />}
           {admin && !book.delete_pending && <LibraryButton label={book.is_archived ? 'Восстановить' : 'Скрыть'} disabled={busy} onPress={() => void mutate(() => archiveBook(book.id, !book.is_archived))} />}
