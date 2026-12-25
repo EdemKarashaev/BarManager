@@ -18,6 +18,14 @@ type Catalog = { state: 'loading' | 'ready' | 'error'; rows: RecipeLink[] };
 const empty: Progress = { favorites: [], completed: [] };
 const levels: Level[] = ['Base', 'Professional', 'Expert'];
 const articleIds = new Set(articles.map(article => article.id));
+const techniquePhotos: Record<string, { source: number; caption: string }> = {
+  'shake-technique': { source: require('../../assets/encyclopedia/lessons/shake.jpg'), caption: 'Работа с двухчастным шейкером: удерживай обе части.' },
+  'stir-technique': { source: require('../../assets/encyclopedia/lessons/ice.jpg'), caption: 'Смесительные бокалы и разные формы льда.' },
+  'build-technique': { source: require('../../assets/encyclopedia/lessons/aperitif.jpg'), caption: 'Газированные длинные напитки: пример деликатной сборки в бокале.' },
+  'hard-shake': { source: require('../../assets/encyclopedia/lessons/shake.jpg'), caption: 'Безопасный хват шейкера. Это не демонстрация движения Уэды.' },
+  'fine-strain': { source: require('../../assets/encyclopedia/lessons/infusion.jpg'), caption: 'Мелкое сито на переднем плане — инструмент дополнительной фильтрации.' },
+};
+
 function validProgress(value: unknown): Progress {
   const raw = value as Partial<Progress> | null;
   const ids = (items: unknown) => Array.isArray(items) ? [...new Set(items.filter((id): id is string => typeof id === 'string' && articleIds.has(id)))] : [];
@@ -150,6 +158,15 @@ export default function EncyclopediaScreen() {
           <Text style={muted}>{selected.level} · {selected.minutes} мин чтения{progress.completed.includes(selected.id) ? ' · Прочитано ✓' : ''}</Text>
           <Text style={body}>{selected.summary}</Text>
         </View>
+        {techniquePhotos[selected.id] && <View style={panel}>
+          <Image
+            source={techniquePhotos[selected.id].source}
+            contentFit="contain"
+            accessibilityLabel={techniquePhotos[selected.id].caption}
+            style={{ width: '100%', aspectRatio: 1.5, borderRadius: 9, backgroundColor: colors.input }}
+          />
+          <Text style={muted}>{techniquePhotos[selected.id].caption} · Учебная иллюстрация, не фото утверждённой подачи.</Text>
+        </View>}
         {selected.sections.map(section => <View key={section.title} style={styles.section}>
           <Text accessibilityRole="header" style={heading}>{section.title}</Text>
           <Text selectable style={body}>{section.text}</Text>

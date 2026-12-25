@@ -1,4 +1,5 @@
 import { articleDetails } from './encyclopedia-details.ts';
+import { techniqueArticles } from './encyclopedia-techniques.ts';
 
 export const categories = [
   { id: 'basics', title: 'Основы барного мастерства', icon: '🥄', description: 'Инвентарь, техники, лёд и баланс' },
@@ -193,7 +194,7 @@ const coreArticles: readonly Article[] = [
     errors: ['Использовать истёкший срок хранения.', 'Перемаркировывать без основания.', 'Заменять ТТК учебной статьёй.'],
   },
 ];
-export const articles: readonly Article[] = coreArticles.map(article => ({
+export const articles: readonly Article[] = [...coreArticles, ...techniqueArticles].map(article => ({
   ...article,
   minutes: Math.max(5, Math.ceil((article.sections.concat(articleDetails[article.id] ?? []).map(section => section.text).join(' ').split(/\s+/).length)/120)),
   sections: [...article.sections, ...(articleDetails[article.id] ?? [])],

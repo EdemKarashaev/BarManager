@@ -38,3 +38,21 @@ test('recipe links require exact normalized name or explicit alias and active ac
     {...active,id:5,name:'Клубника МилкПанч П/Ф'}, {...active,id:6,name:'Клубника МилкПанч другой'}, {...active,id:7,status:'coming_soon'}];
   assert.deepEqual(linkedRecipes(ref, rows).map(r => r.id), [1,5]);
 });
+
+test('five technique lessons remain searchable with their original levels and recipes', () => {
+  const cases = [
+    ['shake-technique', 'Base', 'Личи Физ'],
+    ['stir-technique', 'Base', 'Негрони'],
+    ['build-technique', 'Base', 'Мохито'],
+    ['hard-shake', 'Professional', 'Арбузная маргарита'],
+    ['fine-strain', 'Professional', 'Арбузная маргарита'],
+  ];
+  for (const [id, level, recipe] of cases) {
+    const lesson = articles.find(item => item.id === id);
+    assert.ok(lesson);
+    assert.equal(lesson.level, level);
+    assert.equal(lesson.category, 'basics');
+    assert.ok(lesson.recipes.some(ref => ref.title === recipe));
+    assert.ok(searchArticles(recipe, 'basics', level).includes(lesson));
+  }
+});
