@@ -74,6 +74,11 @@ export const detailIllustrations: Record<string, {image: LessonImage; caption: s
   'fruit-puree':{image:'garden',caption:'Разные ягоды и травы требуют контроля сырья и технологии.'},
   'cold-coffee':{image:'espresso',caption:'Свежеприготовленный шот — основа холодного кофейного напитка.'},
   'matcha-service':{image:'milk-foam',caption:'Однородная молочная пена готовится перед добавлением разведенного чая.'},
+  'wine-styles':{image:'sparkling',caption:'Игристое — отдельный стиль; проверяй обозначения на этикетке.'},
+  'wine-pairing':{image:'guest',caption:'Уточнение вкуса и выбранного блюда помогает предложить подходящий вариант.'},
+  'wine-service':{image:'sparkling',caption:'Игристое требует контроля температуры и сохранения газа.'},
+  'ice-quality':{image:'ice',caption:'Форма льда выбирается для конкретной операции и подачи.'},
+  'ice-dilution-lab':{image:'negroni',caption:'Разбавление при смешивании и таяние в бокале — разные этапы.'},
 };
 
 export function decorateLesson(article: Article): Article {

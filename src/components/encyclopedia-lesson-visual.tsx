@@ -30,6 +30,12 @@ const photos = {
   'cold-coffee': require('../../assets/encyclopedia/lessons/cold-coffee.jpg'),
   'prep': require('../../assets/encyclopedia/lessons/prep.jpg'),
   'matcha': require('../../assets/encyclopedia/lessons/matcha.jpg'),
+  'wine-grapes': require('../../assets/encyclopedia/lessons/wine-grapes.jpg'),
+  'wine-pairing': require('../../assets/encyclopedia/lessons/wine-pairing.jpg'),
+  'wine-service': require('../../assets/encyclopedia/lessons/wine-service.jpg'),
+  'ice-station': require('../../assets/encyclopedia/lessons/ice-station.jpg'),
+  'ice-lab': require('../../assets/encyclopedia/lessons/ice-lab.jpg'),
+  'sparkling': require('../../assets/encyclopedia/lessons/sparkling.jpg'),
 } as const;
 type Visual = NonNullable<Article['visual']>;
 const palette = [
