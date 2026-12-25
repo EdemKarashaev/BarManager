@@ -69,6 +69,11 @@ export const detailIllustrations: Record<string, {image: LessonImage; caption: s
   'tea-cordials':{image:'station',caption:'Рабочая станция: сырьё и инструменты подготовлены заранее.'},
   'glass-garnish':{image:'negroni',caption:'Низкий бокал подчёркивает цвет и структуру напитка.'},
   'hot-bar':{image:'cordial',caption:'Чай и ягоды имеют разные способы подготовки и экстракции.'},
+  'milk-texture':{image:'espresso',caption:'Кофейная основа готовится отдельно, по собственной ТТК.'},
+  'syrup-control':{image:'prep',caption:'Подготовленные емкости и весы помогают контролировать партии заготовок.'},
+  'fruit-puree':{image:'garden',caption:'Разные ягоды и травы требуют контроля сырья и технологии.'},
+  'cold-coffee':{image:'espresso',caption:'Свежеприготовленный шот — основа холодного кофейного напитка.'},
+  'matcha-service':{image:'milk-foam',caption:'Однородная молочная пена готовится перед добавлением разведенного чая.'},
 };
 
 export function decorateLesson(article: Article): Article {

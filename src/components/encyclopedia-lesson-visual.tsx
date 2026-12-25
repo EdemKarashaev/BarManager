@@ -24,6 +24,12 @@ const photos = {
   guest: require('../../assets/encyclopedia/lessons/guest.jpg'),
   espresso: require('../../assets/encyclopedia/lessons/espresso.jpg'),
   strain: require('../../assets/encyclopedia/lessons/strain.jpg'),
+  'milk-foam': require('../../assets/encyclopedia/lessons/milk-foam.jpg'),
+  'syrup': require('../../assets/encyclopedia/lessons/syrup.jpg'),
+  'puree': require('../../assets/encyclopedia/lessons/puree.jpg'),
+  'cold-coffee': require('../../assets/encyclopedia/lessons/cold-coffee.jpg'),
+  'prep': require('../../assets/encyclopedia/lessons/prep.jpg'),
+  'matcha': require('../../assets/encyclopedia/lessons/matcha.jpg'),
 } as const;
 type Visual = NonNullable<Article['visual']>;
 const palette = [

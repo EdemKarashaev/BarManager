@@ -57,8 +57,8 @@ test('five technique lessons remain searchable with their original levels and re
   }
 });
 
-test('all 25 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
-  assert.equal(articles.length, 25);
+test('all 30 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
+  assert.equal(articles.length, 30);
   for (const article of articles) {
     assert.ok(article.visual, article.id);
     assert.ok(article.visual.detail, article.id);
@@ -69,5 +69,20 @@ test('all 25 lessons have two distinct educational images, three visual cues and
   }
   for (const id of ['jigger-accuracy','citrus-aromas','tea-cordials','glass-garnish','hot-bar']) {
     assert.ok(articles.some(article => article.id === id && article.recipes.length >= 3));
+  }
+});
+
+test('five new production lessons include real TTK examples and are searchable', () => {
+  for (const [id, title] of [
+    ['milk-texture','Латте/Латте на альтернативном молоке'],
+    ['syrup-control','Сироп медовы п\\ф'],
+    ['fruit-puree','Клубничное пюре п\\ф'],
+    ['cold-coffee','Эспрессо-тоник'],
+    ['matcha-service','Матча - латте/латте на альтернативном молоке'],
+  ]) {
+    const lesson = articles.find(item => item.id === id);
+    assert.ok(lesson);
+    assert.ok(lesson.recipes.some(ref => ref.title === title));
+    assert.ok(searchArticles(title).includes(lesson));
   }
 });

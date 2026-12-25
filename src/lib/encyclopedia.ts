@@ -2,6 +2,7 @@ import { articleDetails } from './encyclopedia-details.ts';
 import { techniqueArticles } from './encyclopedia-techniques.ts';
 import { libraryLessons } from './encyclopedia-library-lessons.ts';
 import { restaurantLessons } from './encyclopedia-restaurant-lessons.ts';
+import { preparationLessons } from './encyclopedia-preparation-lessons.ts';
 import { decorateLesson } from './encyclopedia-visuals.ts';
 
 export const categories = [
@@ -26,7 +27,7 @@ const books = {
   coffee: { title: 'The World Atlas of Coffee', author: 'James Hoffmann' },
 } satisfies Record<string, Book>;
 export type RecipeReference = { title: string; aliases?: readonly string[]; application: string };
-export type LessonImage = 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine' | 'measure' | 'citrus' | 'cordial' | 'glass' | 'hot' | 'station' | 'gin' | 'negroni' | 'fermentation' | 'guest' | 'espresso' | 'strain';
+export type LessonImage = 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine' | 'measure' | 'citrus' | 'cordial' | 'glass' | 'hot' | 'station' | 'gin' | 'negroni' | 'fermentation' | 'guest' | 'espresso' | 'strain' | 'milk-foam' | 'syrup' | 'puree' | 'cold-coffee' | 'prep' | 'matcha';
 export type LessonVisual = {
   image: LessonImage; caption: string;
   detail?: { image: LessonImage; caption: string };
@@ -215,7 +216,7 @@ const revised = coreArticles.map(original => {
   };
 });
 export const articles: readonly Article[] = [
-  ...revised, ...techniqueArticles, ...libraryLessons.filter(article => !originalIds.has(article.id)), ...restaurantLessons,
+  ...revised, ...techniqueArticles, ...libraryLessons.filter(article => !originalIds.has(article.id)), ...restaurantLessons, ...preparationLessons,
 ].map(article => {
   const sections = [...article.sections, ...(article.visual ? [] : articleDetails[article.id] ?? [])];
   return decorateLesson({ ...article, sections,
