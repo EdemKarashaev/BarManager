@@ -39,7 +39,7 @@ export async function prepareLibraryPdf(bytes: ArrayBuffer, write: PartWriter, p
   const base = new URL(directory, window.location.origin).href;
   pdfjs.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.mjs';
   const task = pdfjs.getDocument({
-    data: new Uint8Array(bytes.slice(0)),
+    data: new Uint8Array(bytes),
     cMapUrl: base + 'cmaps/', cMapPacked: true,
     standardFontDataUrl: base + 'standard_fonts/',
     wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/',
@@ -80,14 +80,15 @@ export async function prepareLibraryPdf(bytes: ArrayBuffer, write: PartWriter, p
       try {
         const original = page.getViewport({ scale: 1 });
         if (!original.width || !original.height) throw new Error('Некорректный размер страницы.');
-        const scale = Math.min(3, 1800 / original.width, 2400 / original.height);
+        const scale = Math.min(3, 1500 / original.width, 2100 / original.height);
         const viewport = page.getViewport({ scale });
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvas, viewport, background: '#ffffff' }).promise;
-        let blob = await jpeg(canvas, 0.86);
-        for (const quality of [0.76, 0.65, 0.5]) {
-          if (blob.size <= MAX_PAGE_BYTES) break;
+        let blob = await jpeg(canvas, 0.80);
+        // Soft target, retain text resolution; keep the hard validation limit for detailed pages.
+        for (const quality of [0.72, 0.64, 0.56]) {
+          if (blob.size <= 240 * 1024) break;
           blob = await jpeg(canvas, quality);
         }
         if (blob.size > MAX_PAGE_BYTES) throw new Error(`Страница ${pageNumber} слишком велика для оптимизации.`);

@@ -7,8 +7,8 @@ import { markPage, readPage } from '@/lib/library-cache';
 import { clampPage, readerTap, type LibraryScope, type LocalBook } from '@/lib/library-reader-model';
 import { useAppTheme } from '@/providers/theme';
 
-export function LibraryBookReader({ scope, record, onClose, onPage }: {
-  scope: LibraryScope; record: LocalBook;
+export function LibraryBookReader({ scope, record, offline, onClose, onPage }: {
+  scope: LibraryScope; record: LocalBook; offline: boolean;
   onClose: () => void; onPage: (id: string, page: number) => void;
 }) {
   const { colors } = useAppTheme();
@@ -26,8 +26,9 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
   useEffect(() => {
     void retry;
     let active = true;
+    const controller = new AbortController();
     const generation = cacheGeneration(scope.userId);
-    void readPage(scope, record.book, page).then(async uri => {
+    void readPage(scope, record.book, page, controller.signal, !offline).then(async uri => {
       if (!active || cacheGeneration(scope.userId) !== generation) return;
       setResult({ page, uri });
       try {
@@ -41,8 +42,8 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
     }).catch(error => {
       if (active) setResult({ page, error: error instanceof Error ? error.message : 'Не удалось прочитать страницу.' });
     });
-    return () => { active = false; };
-  }, [scope, record.book, page, retry, onPage]);
+    return () => { active = false; controller.abort(); };
+  }, [scope, record.book, page, retry, onPage, offline]);
 
   function go(target: number) {
     const next = clampPage(target, total);
@@ -58,7 +59,7 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
         <ReaderButton label="‹ Библиотека" onPress={onClose} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>{record.book.title}</Text>
-          <Text style={{ color: colors.muted, fontSize: 12 }}>Скачанная книга · без интернета</Text>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>{offline ? 'Автономное чтение' : 'Чтение с кешированием страниц'}</Text>
         </View>
       </View>}
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface }}
