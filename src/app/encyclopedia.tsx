@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '@/components/recipe-ui';
+import { LessonPhoto, LessonReferenceCards, LessonFlow } from '@/components/encyclopedia-lesson-visual';
 import { EncyclopediaLibrary } from '@/components/encyclopedia-library';
 import { EncyclopediaRecipePhoto } from '@/components/encyclopedia-recipe-photo';
 import { articles, categories, linkedRecipes, searchArticles, type Article, type CategoryId, type Level, type RecipeLink } from '@/lib/encyclopedia';
@@ -150,9 +151,12 @@ export default function EncyclopediaScreen() {
           <Text style={muted}>{selected.level} · {selected.minutes} мин чтения{progress.completed.includes(selected.id) ? ' · Прочитано ✓' : ''}</Text>
           <Text style={body}>{selected.summary}</Text>
         </View>
-        {selected.sections.map(section => <View key={section.title} style={styles.section}>
+        {selected.visual && <LessonPhoto visual={selected.visual} />}
+        {selected.visual && <LessonReferenceCards visual={selected.visual} />}
+        {selected.sections.map((section, index) => <View key={section.title} style={styles.section}>
           <Text accessibilityRole="header" style={heading}>{section.title}</Text>
           <Text selectable style={body}>{section.text}</Text>
+          {selected.visual && index === 1 && <LessonFlow visual={selected.visual} />}
         </View>)}
         {selected.quote && <View style={[styles.quote, { borderLeftColor: colors.accent }]}>
           <Text selectable style={[body, { fontStyle: 'italic' }]}>«{selected.quote.original}»</Text>
@@ -166,6 +170,11 @@ export default function EncyclopediaScreen() {
             style={{ width: '100%', aspectRatio: 1.5, borderRadius: 9, backgroundColor: colors.input }}
           />
           <Text style={muted}>{selected.id === 'milk-punch' ? 'Фильтрация и осветлённый напиток' : 'Разные виды сырья для инфузий'} · Учебная иллюстрация, не фотография нашей заготовки.</Text>
+        </View>}
+        {selected.visual && <View style={panel}>
+          <Text style={[body, { fontWeight: '700' }]}>Что почитать в нашей библиотеке</Text>
+          <Text selectable style={muted}>{selected.sourceNote}</Text>
+          <Text style={muted}>Иллюстрации созданы для обучения и не являются фотографиями утверждённой подачи.</Text>
         </View>}
         <View style={styles.section}>
           <Text accessibilityRole="header" style={heading}>Применение в KETCH UP</Text>
@@ -251,6 +260,7 @@ export default function EncyclopediaScreen() {
           <Text accessibilityRole="header" style={heading}>{mode === 'favorites' ? 'Избранные статьи' : 'Статьи'}</Text>
           {visible.map(article => <Pressable key={article.id} accessibilityRole="button" onPress={() => showArticle(article)}
             style={[styles.articleCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {article.visual && <LessonPhoto visual={article.visual} thumb />}
             <View style={{ flex: 1, gap: 5 }}>
               <Text style={[muted, { color: colors.accent }]}>{article.level} · {article.minutes} мин</Text>
               <Text style={[styles.categoryTitle, { color: colors.text }]}>{article.title}</Text>

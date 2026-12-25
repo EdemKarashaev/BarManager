@@ -1,3 +1,4 @@
+import { libraryLessons } from './encyclopedia-library-lessons.ts';
 import { articleDetails } from './encyclopedia-details.ts';
 
 export const categories = [
@@ -28,6 +29,7 @@ export type Article = {
   source: Book; sourceNote: string; quote?: { original: string; translation: string };
   recipes: readonly RecipeReference[];
   practice: string; errors: readonly string[];
+  visual?: { image: 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine'; caption: string; cards: readonly { label: string; value: string; detail: string }[]; flow: readonly string[] };
 };
 const coreArticles: readonly Article[] = [
   {
@@ -193,10 +195,11 @@ const coreArticles: readonly Article[] = [
     errors: ['Использовать истёкший срок хранения.', 'Перемаркировывать без основания.', 'Заменять ТТК учебной статьёй.'],
   },
 ];
-export const articles: readonly Article[] = coreArticles.map(article => ({
+const revisedLessons = new Map(libraryLessons.map(article => [article.id, article]));
+export const articles: readonly Article[] = [...coreArticles.map(article => revisedLessons.get(article.id) ?? article), ...libraryLessons.filter(article => !coreArticles.some(core => core.id === article.id))].map(article => ({
   ...article,
-  minutes: Math.max(5, Math.ceil((article.sections.concat(articleDetails[article.id] ?? []).map(section => section.text).join(' ').split(/\s+/).length)/120)),
-  sections: [...article.sections, ...(articleDetails[article.id] ?? [])],
+  minutes: Math.max(5, Math.ceil((article.sections.concat(article.visual ? [] : articleDetails[article.id] ?? []).map(section => section.text).join(' ').split(/\s+/).length)/120)),
+  sections: [...article.sections, ...(article.visual ? [] : articleDetails[article.id] ?? [])],
 }));
 export type RecipeLink = {
   id: number; name: string | null; status: string; admin_only: boolean;
@@ -222,3 +225,4 @@ export function searchArticles(query: string, category?: CategoryId, level?: Lev
     return words.every(word => corpus.includes(word));
   });
 }
+
