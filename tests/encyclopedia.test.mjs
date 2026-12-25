@@ -57,8 +57,8 @@ test('five technique lessons remain searchable with their original levels and re
   }
 });
 
-test('all 30 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
-  assert.equal(articles.length, 30);
+test('all 35 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
+  assert.equal(articles.length, 35);
   for (const article of articles) {
     assert.ok(article.visual, article.id);
     assert.ok(article.visual.detail, article.id);
@@ -84,5 +84,21 @@ test('five new production lessons include real TTK examples and are searchable',
     assert.ok(lesson);
     assert.ok(lesson.recipes.some(ref => ref.title === title));
     assert.ok(searchArticles(title).includes(lesson));
+  }
+});
+
+test('wine and ice lessons offer distinct topics, TTK examples, and search', () => {
+  for (const [id, category, query] of [
+    ['wine-styles','wine','сорт'],
+    ['wine-pairing','wine','соус'],
+    ['wine-service','wine','игристое'],
+    ['ice-quality','standards','лед'],
+    ['ice-dilution-lab','lab','разбавление'],
+  ]) {
+    const lesson = articles.find(item => item.id === id);
+    assert.ok(lesson);
+    assert.equal(lesson.category, category);
+    assert.ok(lesson.recipes.length >= 3);
+    assert.ok(searchArticles(query, category).includes(lesson));
   }
 });
