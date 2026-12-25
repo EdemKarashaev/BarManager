@@ -4,7 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, Text
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cacheGeneration } from '@/lib/cache-lock';
 import { markPage, readPage } from '@/lib/library-cache';
-import { clampPage, type LibraryScope, type LocalBook } from '@/lib/library-reader-model';
+import { clampPage, readerTap, type LibraryScope, type LocalBook } from '@/lib/library-reader-model';
 import { useAppTheme } from '@/providers/theme';
 
 export function LibraryBookReader({ scope, record, onClose, onPage }: {
@@ -17,6 +17,7 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
   const [page, setPage] = useState(clampPage(record.page, total));
   const [entry, setEntry] = useState(String(page));
   const [zoom, setZoom] = useState(1);
+  const [chromeVisible, setChromeVisible] = useState(true);
   const [result, setResult] = useState<{ page: number; uri?: string; error?: string }>();
   const [retry, setRetry] = useState(0);
   const [saveError, setSaveError] = useState(false);
@@ -53,20 +54,28 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={[styles.top, { borderBottomColor: colors.border }]}>
+      {chromeVisible && <View style={[styles.top, { borderBottomColor: colors.border }]}>
         <ReaderButton label="‹ Библиотека" onPress={onClose} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>{record.book.title}</Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>Скачанная книга · без интернета</Text>
         </View>
-      </View>
+      </View>}
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface }}
         onLayout={({ nativeEvent }) => setViewSize({ width: Math.min(nativeEvent.layout.width, 1050), height: nativeEvent.layout.height })}>
         {current?.uri ? <ScrollView key={String(page) + ':' + zoom} style={{ flex: 1, width: '100%' }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center' }}>
           <ScrollView horizontal contentContainerStyle={{ alignItems: 'center' }} style={{ maxWidth: '100%' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Страница книги: края — перелистнуть, центр — показать или скрыть меню"
+              onPress={({ nativeEvent }) => {
+                const action = readerTap(nativeEvent.locationX, pageWidth, zoom);
+                if (action === 'previous') { if (page > 1) go(page - 1); }
+                else if (action === 'next') { if (page < total) go(page + 1); }
+                else setChromeVisible(value => !value);
+              }}>
             <Image source={{ uri: current.uri }} cachePolicy="none" contentFit="contain"
               accessibilityLabel={`Страница ${page} из ${total}`}
               style={{ width: pageWidth, height: pageHeight, backgroundColor: '#ffffff' }} />
+            </Pressable>
           </ScrollView>
         </ScrollView> : current?.error ? <View style={{ padding: 22, gap: 12 }}>
           <Text accessibilityRole="alert" style={{ color: colors.error }}>{current.error}</Text>
@@ -74,7 +83,7 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
           <ReaderButton label="Вернуться в библиотеку" onPress={onClose} />
         </View> : <ActivityIndicator size="large" color={colors.primary} />}
       </View>
-      <View style={[styles.controls, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+      {chromeVisible && <View style={[styles.controls, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
         <View style={styles.row}>
           <ReaderButton label="−" onPress={() => setZoom(value => Math.max(1, value - 0.5))} disabled={zoom <= 1} />
           <Text style={{ color: colors.muted, fontWeight: '600' }}>{Math.round(zoom * 100)}%</Text>
@@ -95,7 +104,7 @@ export function LibraryBookReader({ scope, record, onClose, onPage }: {
           <View style={{ height: 4, width: `${100 * page / total}%`, backgroundColor: colors.primary, borderRadius: 2 }} />
         </View>
         {saveError && <Text style={{ color: colors.error, fontSize: 12 }}>Не удалось сохранить позицию чтения.</Text>}
-      </View>
+      </View>}
     </SafeAreaView>
   </Modal>;
 }
@@ -113,3 +122,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 7 },
   number: { borderWidth: 1, borderRadius: 8, minHeight: 40, width: 54, textAlign: 'center', fontSize: 17 },
 });
+

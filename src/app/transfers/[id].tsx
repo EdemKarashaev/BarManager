@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { fetchTransferLocationNames, transferLocationName, type TransferLocation } from '@/lib/transfer-location-names';
 import { usePermissions } from '@/lib/permissions';
 import { useAppTheme } from '@/providers/theme';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -9,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 type Transfer = {
   status: string;
   created_by: string;
+  from_location_id: string;
   to_location_id: string;
   sender_comment: string | null;
 };
@@ -26,6 +28,7 @@ export default function TransferReceiptScreen() {
   const { canManage } = usePermissions();
   const canEditTransfers = canManage('transfers');
   const [document, setDocument] = useState<{ transfer: Transfer; items: Item[]; canReceive: boolean; canReview: boolean }>();
+  const [locations, setLocations] = useState<TransferLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -42,18 +45,20 @@ export default function TransferReceiptScreen() {
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) throw new Error('Войдите в приложение');
-        const [transfer, items, access, staffLocations] = await Promise.all([
+        const [transfer, items, access, staffLocations, names] = await Promise.all([
           supabase.from('inventory_transfers')
-            .select('status,created_by,to_location_id,sender_comment')
+            .select('status,created_by,from_location_id,to_location_id,sender_comment')
             .eq('id', id).single().overrideTypes<Transfer, { merge: false }>(),
           supabase.from('inventory_transfer_items')
             .select('id,sent_quantity,received_quantity,product:inventory_nomenclature(name,unit)')
             .eq('transfer_id', id).overrideTypes<Item[], { merge: false }>(),
           supabase.from('order_user_access').select('location_id').eq('user_id', user.id),
           supabase.from('staff_locations').select('location_id').eq('user_id', user.id),
+          fetchTransferLocationNames(),
         ]);
         if (transfer.error || items.error || access.error || staffLocations.error) throw new Error('Не удалось открыть перемещение');
         if (active) {
+          setLocations(names);
           setQuantities(Object.fromEntries(items.data.map(item => [item.id, String(item.sent_quantity)])));
           setDocument({
             transfer: transfer.data,
@@ -113,6 +118,10 @@ export default function TransferReceiptScreen() {
             <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>
               {reviewing ? 'Согласование расхождения' : receiving ? 'Приёмка перемещения' : 'Перемещение'}
             </Text>
+            <View style={{ gap: 4, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 10 }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>Откуда: {transferLocationName(locations, document.transfer.from_location_id)}</Text>
+              <Text style={{ color: colors.muted }}>Куда: {transferLocationName(locations, document.transfer.to_location_id)}</Text>
+            </View>
             {document.transfer.sender_comment ? (
               <Text style={{ color: colors.text }}>{document.transfer.sender_comment}</Text>
             ) : null}
@@ -154,3 +163,4 @@ export default function TransferReceiptScreen() {
     </SafeAreaView>
   );
 }
+

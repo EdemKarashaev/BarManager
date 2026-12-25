@@ -2,6 +2,7 @@ import { TransferSummary } from '@/components/transfers/summary';
 import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 
 import { supabase } from '@/lib/supabase';
+import { fetchTransferLocationNames, transferLocationName } from '@/lib/transfer-location-names';
 import { usePermissions } from '@/lib/permissions';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -130,9 +131,7 @@ export default function TransfersScreen() {
           loadTransferPages(false),
           loadTransferPages(true),
 
-          supabase
-            .from('order_locations')
-            .select('id,name'),
+          fetchTransferLocationNames(),
 
           supabase
             .from('order_user_access')
@@ -144,7 +143,6 @@ export default function TransfersScreen() {
         ]);
 
       if (closedResult.error) throw closedResult.error;
-      if (locationResult.error) throw locationResult.error;
       if (accessResult.error) throw accessResult.error;
       if (staffLocationResult.error) throw staffLocationResult.error;
       if (adminResult.error) {
@@ -157,7 +155,7 @@ export default function TransfersScreen() {
       const closedIds = new Set(closed.map(item => item.id));
       setTransfers([...openTransfers.filter(item => !closedIds.has(item.id)), ...closed]);
       setArchivedTransfers(archive);
-      setLocations((locationResult.data ?? []) as Location[]);
+      setLocations(locationResult);
       const orderLocations = (accessResult.data ?? []).map(item => item.location_id);
       setMyLocations([...new Set([
         ...orderLocations,
@@ -195,7 +193,7 @@ export default function TransfersScreen() {
   );
 
   function locationName(id: string) {
-    return locations.find((item) => item.id === id)?.name ?? 'Ресторан';
+    return transferLocationName(locations, id);
   }
 
   const tabTransfers = tab === 'archive' ? archivedTransfers : transfers;
@@ -597,4 +595,5 @@ const makeThemestyles = (bmMode: Appearance) => StyleSheet.create({
 });
 const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light'), winter: makeThemestyles('winter') };
 const getThemestyles = (mode: Appearance) => themeCachestyles[mode];
+
 

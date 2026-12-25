@@ -1,14 +1,16 @@
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { supabase } from './supabase';
 import { LIBRARY_BUCKET, validateBookMetadata, type BookMetadata } from './encyclopedia-library-model';
-import { READER_BUCKET, partPath, validManifest, validatePdfFile, type LibraryBook, type LibraryScope } from './library-reader-model';
+import { READER_BUCKET, partPath, pdfDownloadName, validManifest, validatePdfFile, type LibraryBook, type LibraryScope } from './library-reader-model';
 import { prepareLibraryPdf } from './library-pdf';
 import { localBooks, recordDownload, removeLocalBook, savePack, validatePackedPages } from './library-cache';
 import { cacheGeneration, withCacheLock } from './cache-lock';
 
 export type { LibraryBook } from './library-reader-model';
-const fields = 'id,title,author,description,storage_path,file_name,size_bytes,mime_type,is_archived,reader_manifest';
+const fields = 'id,title,author,description,storage_path,file_name,size_bytes,mime_type,is_archived,delete_pending,reader_manifest';
 
 export async function fetchLibrary(signal?: AbortSignal): Promise<LibraryBook[]> {
   const results: LibraryBook[] = [];
@@ -131,4 +133,85 @@ export async function downloadLibraryBook(scope: LibraryScope, book: LibraryBook
     });
     throw error;
   }
+}
+
+
+// Hide first, remove files via Storage API, then delete metadata. If interrupted,
+// the database guard keeps the book archived and the administrator can retry.
+export async function deleteBook(book: LibraryBook): Promise<void> {
+  const marked = await supabase.from('encyclopedia_books').update({ is_archived: true, delete_pending: true }).eq('id', book.id).select('id').single();
+  if (marked.error) throw marked.error;
+  const original = await supabase.storage.from(LIBRARY_BUCKET).remove([book.storage_path]);
+  if (original.error) throw original.error;
+  const pages = supabase.storage.from(READER_BUCKET);
+  for (let batch = 0; batch <= 10; batch++) {
+    const listed = await pages.list(book.id, { limit: 100 });
+    if (listed.error) throw listed.error;
+    if (!listed.data.length) break;
+    if (batch === 10) throw new Error('Не все страницы удалось удалить. Повторите операцию.');
+    const removed = await pages.remove(listed.data.map(item => `${book.id}/${item.name}`));
+    if (removed.error) throw removed.error;
+  }
+  const result = await supabase.from('encyclopedia_books').delete().eq('id', book.id).select('id').single();
+  if (result.error) throw result.error;
+}
+
+// Original PDF, independent of the offline rendered-page cache.
+export async function exportLibraryPdf(scope: LibraryScope, book: LibraryBook, signal: AbortSignal): Promise<'downloaded' | 'shared' | 'cancelled'> {
+  if (book.is_archived || book.mime_type !== 'application/pdf') throw new Error('Оригинал PDF недоступен.');
+  const generation = cacheGeneration(scope.userId);
+  const check = () => {
+    if (signal.aborted || generation !== cacheGeneration(scope.userId)) throw new Error('Скачивание отменено.');
+  };
+  check();
+  const name = pdfDownloadName(book.file_name);
+  const bucket = supabase.storage.from(LIBRARY_BUCKET);
+  if (Platform.OS === 'web') {
+    const { data, error } = await bucket.download(book.storage_path, {}, { signal, cache: 'no-store' });
+    if (error || !data) throw error ?? new Error('Не удалось скачать PDF.');
+    check();
+    if (data.size !== book.size_bytes) throw new Error('PDF скачан не полностью.');
+    const url = URL.createObjectURL(data);
+    const link = document.createElement('a');
+    link.href = url; link.download = name;
+    document.body.appendChild(link);
+    try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+    return 'downloaded';
+  }
+  const saf = FileSystem.StorageAccessFramework;
+  const permission = Platform.OS === 'android'
+    ? await saf.requestDirectoryPermissionsAsync(saf.getUriForDirectoryInRoot('Download')) : null;
+  if (permission && !permission.granted) return 'cancelled';
+  check();
+  if (!FileSystem.cacheDirectory) throw new Error('Хранилище устройства недоступно.');
+  const dir = FileSystem.cacheDirectory + 'library-pdf-' + Crypto.randomUUID() + '/';
+  const target = dir + encodeURIComponent(name);
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  try {
+    const { data, error } = await bucket.createSignedUrl(book.storage_path, 300);
+    if (error || !data) throw new Error('Не удалось получить PDF.');
+    check();
+    const download = FileSystem.createDownloadResumable(data.signedUrl, target);
+    const cancel = () => { void download.cancelAsync().catch(() => {}); };
+    signal.addEventListener('abort', cancel, { once: true });
+    let result;
+    try { result = await download.downloadAsync(); } finally { signal.removeEventListener('abort', cancel); }
+    check();
+    const info = await FileSystem.getInfoAsync(target);
+    if (!result || result.status !== 200 || !info.exists || info.size !== book.size_bytes) throw new Error('PDF скачан не полностью.');
+    if (permission?.granted) {
+      const output = await saf.createFileAsync(permission.directoryUri, name.slice(0, -4), 'application/pdf');
+      try {
+        check();
+        const bytes = await FileSystem.readAsStringAsync(target, { encoding: FileSystem.EncodingType.Base64 });
+        check();
+        await saf.writeAsStringAsync(output, bytes, { encoding: FileSystem.EncodingType.Base64 });
+      } catch (e) { await saf.deleteAsync(output, { idempotent: true }).catch(() => {}); throw e; }
+      return 'downloaded';
+    }
+    if (!(await Sharing.isAvailableAsync())) throw new Error('Сохранение файлов на устройстве недоступно.');
+    check();
+    await Sharing.shareAsync(target, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Сохранить PDF в Файлы' });
+    return 'shared';
+  } finally { await FileSystem.deleteAsync(dir, { idempotent: true }).catch(() => {}); }
 }
