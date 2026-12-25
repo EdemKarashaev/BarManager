@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '@/components/recipe-ui';
 import { EncyclopediaLibrary } from '@/components/encyclopedia-library';
+import { LessonPhoto, LessonReferenceCards, LessonFlow } from '@/components/encyclopedia-lesson-visual';
 import { EncyclopediaRecipePhoto } from '@/components/encyclopedia-recipe-photo';
 import { articles, categories, linkedRecipes, searchArticles, type Article, type CategoryId, type Level, type RecipeLink } from '@/lib/encyclopedia';
 import { usePermissions } from '@/lib/permissions';
@@ -18,14 +19,6 @@ type Catalog = { state: 'loading' | 'ready' | 'error'; rows: RecipeLink[] };
 const empty: Progress = { favorites: [], completed: [] };
 const levels: Level[] = ['Base', 'Professional', 'Expert'];
 const articleIds = new Set(articles.map(article => article.id));
-const techniquePhotos: Record<string, { source: number; caption: string }> = {
-  'shake-technique': { source: require('../../assets/encyclopedia/lessons/shake.jpg'), caption: 'Работа с двухчастным шейкером: удерживай обе части.' },
-  'stir-technique': { source: require('../../assets/encyclopedia/lessons/ice.jpg'), caption: 'Смесительные бокалы и разные формы льда.' },
-  'build-technique': { source: require('../../assets/encyclopedia/lessons/aperitif.jpg'), caption: 'Газированные длинные напитки: пример деликатной сборки в бокале.' },
-  'hard-shake': { source: require('../../assets/encyclopedia/lessons/shake.jpg'), caption: 'Безопасный хват шейкера. Это не демонстрация движения Уэды.' },
-  'fine-strain': { source: require('../../assets/encyclopedia/lessons/infusion.jpg'), caption: 'Мелкое сито на переднем плане — инструмент дополнительной фильтрации.' },
-};
-
 function validProgress(value: unknown): Progress {
   const raw = value as Partial<Progress> | null;
   const ids = (items: unknown) => Array.isArray(items) ? [...new Set(items.filter((id): id is string => typeof id === 'string' && articleIds.has(id)))] : [];
@@ -158,18 +151,15 @@ export default function EncyclopediaScreen() {
           <Text style={muted}>{selected.level} · {selected.minutes} мин чтения{progress.completed.includes(selected.id) ? ' · Прочитано ✓' : ''}</Text>
           <Text style={body}>{selected.summary}</Text>
         </View>
-        {techniquePhotos[selected.id] && <View style={panel}>
-          <Image
-            source={techniquePhotos[selected.id].source}
-            contentFit="contain"
-            accessibilityLabel={techniquePhotos[selected.id].caption}
-            style={{ width: '100%', aspectRatio: 1.5, borderRadius: 9, backgroundColor: colors.input }}
-          />
-          <Text style={muted}>{techniquePhotos[selected.id].caption} · Учебная иллюстрация, не фото утверждённой подачи.</Text>
+        {selected.visual && <View style={styles.section}>
+          <LessonPhoto visual={selected.visual} />
+          <LessonReferenceCards visual={selected.visual} />
         </View>}
-        {selected.sections.map(section => <View key={section.title} style={styles.section}>
+        {selected.sections.map((section, index) => <View key={section.title} style={styles.section}>
           <Text accessibilityRole="header" style={heading}>{section.title}</Text>
           <Text selectable style={body}>{section.text}</Text>
+          {index === 1 && selected.visual && <LessonFlow visual={selected.visual} />}
+          {index === 3 && selected.visual?.detail && <LessonPhoto visual={selected.visual.detail} />}
         </View>)}
         {selected.quote && <View style={[styles.quote, { borderLeftColor: colors.accent }]}>
           <Text selectable style={[body, { fontStyle: 'italic' }]}>«{selected.quote.original}»</Text>
@@ -210,13 +200,13 @@ export default function EncyclopediaScreen() {
             </View>;
           })}
         </View>
-        <View style={panel}>
-          <Text accessibilityRole="header" style={heading}>Практика</Text>
+        <View style={[panel, { borderLeftWidth: 4, borderLeftColor: colors.primary }]}>
+          <Text accessibilityRole="header" style={heading}>Практика на станции</Text>
           <Text style={body}>{selected.practice}</Text>
         </View>
         <View style={styles.section}>
           <Text accessibilityRole="header" style={heading}>Типичные ошибки</Text>
-          {selected.errors.map(error => <Text style={body} key={error}>• {error}</Text>)}
+          {selected.errors.map(error => <View style={[panel, { flexDirection: 'row', alignItems: 'flex-start' }]} key={error}><Text style={{ color: colors.error, fontWeight: '700', fontSize: 17 }}>×</Text><Text style={[body, { flex: 1 }]}>{error}</Text></View>)}
         </View>
         <Pressable accessibilityRole="button" disabled={!hydrated || progress.completed.includes(selected.id)}
           onPress={() => complete(selected.id)}
@@ -268,6 +258,7 @@ export default function EncyclopediaScreen() {
           <Text accessibilityRole="header" style={heading}>{mode === 'favorites' ? 'Избранные статьи' : 'Статьи'}</Text>
           {visible.map(article => <Pressable key={article.id} accessibilityRole="button" onPress={() => showArticle(article)}
             style={[styles.articleCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {article.visual && <LessonPhoto visual={article.visual} thumb />}
             <View style={{ flex: 1, gap: 5 }}>
               <Text style={[muted, { color: colors.accent }]}>{article.level} · {article.minutes} мин</Text>
               <Text style={[styles.categoryTitle, { color: colors.text }]}>{article.title}</Text>
@@ -307,3 +298,4 @@ const styles = StyleSheet.create({
   progressTrack: { height: 7, borderRadius: 5, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 5 },
 });
+
