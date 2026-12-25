@@ -71,7 +71,8 @@ async function loadTransferPages(archive: boolean): Promise<Transfer[]> {
       .select(TRANSFER_COLUMNS);
     const { data, error } = await (archive
       ? query.gte('created_at', ARCHIVE_START).lt('created_at', ARCHIVE_END)
-      : query.or(`created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
+        .neq('status', 'pending_receipt')
+      : query.or(`status.eq.pending_receipt,created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
         .not('status', 'in', '(completed,cancelled)'))
       .order('created_at', { ascending: false })
       .order('id')
@@ -92,7 +93,7 @@ export default function TransfersScreen() {
   const C = getThemeC(bmMode);
   const styles = getThemestyles(bmMode);
 
-  const [tab, setTab] = useState<Tab>('outgoing');
+  const [tab, setTab] = useState<Tab>('incoming');
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [archivedTransfers, setArchivedTransfers] = useState<Transfer[]>([]);
