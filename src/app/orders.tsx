@@ -734,14 +734,27 @@ export default function OrdersScreen() {
         return;
       }
       if (submit) {
-        const sent = await ordersRpc<{ ok: boolean; issues?: string[] }>(
+        const sent = await ordersRpc<{
+          ok: boolean;
+          issues?: string[];
+          status?: string;
+          returned?: boolean;
+        }>(
           "bm_orders_submit",
           { p_order: order.id, p_revision: result.revision },
         );
+        if (generation !== live.current) return;
+
         if (!sent.ok) {
           setError((sent.issues || []).join("\n"));
-          setCatalog(await ordersRpc<Catalog>("bm_orders_catalog"));
-          setNotice("Черновик сохранён. Проверьте причины блокировки.");
+
+          if (sent.returned) {
+            setNotice("Заказ возвращён на доработку. Проверьте общие минимумы поставщиков.");
+            setReload((n) => n + 1);
+          } else {
+            setCatalog(await ordersRpc<Catalog>("bm_orders_catalog"));
+            setNotice("Черновик сохранён. Проверьте причины блокировки.");
+          }
         } else {
           setReload((n) => n + 1);
         }

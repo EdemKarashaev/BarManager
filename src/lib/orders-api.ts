@@ -45,6 +45,8 @@ export type Order = {
   revision: number;
   status: string;
   manager_comment: string | null;
+  shared_minimum_returned_at?: string | null;
+  submitted_at?: string | null;
   items?: OrderItem[];
   supplement_history?: {
     at: string;
@@ -171,4 +173,19 @@ export function formatCycleDate(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }) + " МСК";
+}
+
+
+export function getOrderStatusLabel(order: Order): string {
+  if (
+    order.status === "draft" &&
+    (
+      order.shared_minimum_returned_at ||
+      order.manager_comment?.startsWith("Автоматический возврат:")
+    )
+  ) {
+    return "Возвращён на доработку";
+  }
+
+  return orderStatus[order.status] ?? order.status;
 }

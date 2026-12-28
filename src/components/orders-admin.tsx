@@ -16,7 +16,7 @@ import {
   fetchOrderCycles,
   orderError,
   ordersRpc,
-  orderStatus,
+  getOrderStatusLabel,
   type Catalog,
   type Order,
   type OrderContext,
@@ -340,6 +340,17 @@ export function OrdersAdmin({
       active = false;
     };
   }, [week, cycleId, reload]);
+  // Automatically refresh orders every 30 seconds.
+  useEffect(() => {
+    if (tab !== "orders" || busy || exporting || loading) return;
+
+    const timer = setInterval(() => {
+      setReload(n => n + 1);
+    }, 30000);
+
+    return () => clearInterval(timer);
+  }, [tab, busy, exporting, loading, week, cycleId]);
+
   const waitingForOrders = context.locations.filter(location =>
     !orders.some(order => order.location_id === location.id &&
       ["submitted", "approved"].includes(order.status)),
@@ -1016,9 +1027,21 @@ export function OrdersAdmin({
                   >
                     <View style={{ flex: 1, minWidth: 145 }}>
                       <Text style={[os.text, { fontWeight: "600" }]}>{l.name}</Text>
-                      <Text style={os.muted}>
-                        {order ? orderStatus[order.status] : "Заказ ещё не создан"}
+                      <Text style={[
+                        os.muted,
+                        order && getOrderStatusLabel(order) === "Возвращён на доработку"
+                          ? { color: "#E58A19", fontWeight: "600" }
+                          : order?.status === "submitted" || order?.status === "approved"
+                            ? { color: "#22A06B", fontWeight: "600" }
+                            : null
+                      ]}>
+                        {order ? getOrderStatusLabel(order) : "Заказ ещё не создан"}
                       </Text>
+                      {order && getOrderStatusLabel(order) === "Возвращён на доработку" && (
+                        <Text style={[os.muted, { color: "#E58A19", fontSize: 12, marginTop: 4 }]}>
+                          {order.manager_comment || "Не набрана общая минимальная сумма поставщика."}
+                        </Text>
+                      )}
                     </View>
                     {submitted ? (
                       <OButton
@@ -1296,9 +1319,21 @@ export function OrdersAdmin({
                   >
                     <View style={{ flex: 1, minWidth: 145 }}>
                       <Text style={[os.text, { fontWeight: "600" }]}>{l.name}</Text>
-                      <Text style={os.muted}>
-                        {order ? orderStatus[order.status] : "Заказ ещё не создан"}
+                      <Text style={[
+                        os.muted,
+                        order && getOrderStatusLabel(order) === "Возвращён на доработку"
+                          ? { color: "#E58A19", fontWeight: "600" }
+                          : order?.status === "submitted" || order?.status === "approved"
+                            ? { color: "#22A06B", fontWeight: "600" }
+                            : null
+                      ]}>
+                        {order ? getOrderStatusLabel(order) : "Заказ ещё не создан"}
                       </Text>
+                      {order && getOrderStatusLabel(order) === "Возвращён на доработку" && (
+                        <Text style={[os.muted, { color: "#E58A19", fontSize: 12, marginTop: 4 }]}>
+                          {order.manager_comment || "Не набрана общая минимальная сумма поставщика."}
+                        </Text>
+                      )}
                     </View>
                     {submitted ? (
                       <OButton
