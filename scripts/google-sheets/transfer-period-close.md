@@ -77,3 +77,13 @@ Google Sheets API v4 добавлен после подтверждения ад
 `syncInventoryTransfers` вызывает `maintainTransferRowReserveLocked(matrix)`
 под тем же ScriptLock; публичная функция резерва лишь берёт lock и делегирует
 ей, а при `transferCloseBusy()` выходит без записи.
+
+После успешной проверки PostgreSQL 17 и подтверждения администратора миграция
+20261228204405 применена к production, export Edge v8 и download Edge v3 активны.
+`verifyTransferCloseEndpoints`: 112 активных позиций, очередь пуста.
+Оба флага включены. Реальное закрытие периода не запускалось: оно будет выполнено
+только после явного запроса администратора из обновлённого приложения.
+
+В ветке release/1.2.26-transfers сохранён полный актуальный Код.gs как
+`inventory-transfers.gs` (включая native XLSX, fingerprint и worker hooks).
+После слияния он становится канонической копией, а патчи остаются историей.
