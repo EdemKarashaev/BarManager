@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { encyclopediaQuestions } from '../src/lib/encyclopedia-questions.ts';
 import { MAX_BOOK_BYTES, validateBookFile, validateBookMetadata } from '../src/lib/encyclopedia-library-model.ts';
 import { articles, categories, linkedRecipes, searchArticles } from '../src/lib/encyclopedia.ts';
@@ -58,8 +60,9 @@ test('five technique lessons remain searchable with their original levels and re
 });
 
 test('all 35 lessons have two distinct educational images, three visual cues and four workflow steps', () => {
-  assert.equal(articles.length, 35);
-  for (const article of articles) {
+  const lessons = articles.filter(article => !article.id.startsWith('history-'));
+  assert.equal(lessons.length, 35);
+  for (const article of lessons) {
     assert.ok(article.visual, article.id);
     assert.ok(article.visual.detail, article.id);
     assert.notEqual(article.visual.image, article.visual.detail.image, article.id);
@@ -101,4 +104,35 @@ test('wine and ice lessons offer distinct topics, TTK examples, and search', () 
     assert.ok(lesson.recipes.length >= 3);
     assert.ok(searchArticles(query, category).includes(lesson));
   }
+});
+
+test('cocktail histories and Negroni have individual bundled canonical JPEGs', () => {
+  const cases = [
+    ['history-mai-tai', 'classic-mai-tai'],
+    ['history-mojito', 'classic-mojito'],
+    ['history-pina-colada', 'classic-pina-colada'],
+    ['history-singapore', 'classic-singapore-sling'],
+    ['history-aperol', 'classic-aperol-spritz'],
+    ['history-paloma', 'classic-paloma'],
+    ['negroni', 'classic-negroni'],
+  ];
+  const photos = readFileSync(new URL('../src/components/encyclopedia-lesson-visual.tsx', import.meta.url), 'utf8');
+  const hashes = new Set();
+  for (const [id, image] of cases) {
+    const article = articles.find(item => item.id === id);
+    assert.ok(article, id);
+    assert.equal(article.visual.image, image, id);
+    assert.ok(article.visual.caption.length > 30, id);
+    assert.equal(article.visual.cards.length, 3, id);
+    assert.equal(article.visual.flow.length, 4, id);
+    const bytes = readFileSync(new URL('../assets/encyclopedia/lessons/' + image + '.jpg', import.meta.url));
+    assert.deepEqual([...bytes.subarray(0, 3)], [255, 216, 255], id);
+    assert.ok(bytes.length > 10000 && bytes.length < 350000, id);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    assert.ok(!hashes.has(hash), id);
+    hashes.add(hash);
+    assert.ok(photos.includes("require('../../assets/encyclopedia/lessons/" + image + ".jpg')"), id);
+  }
+  assert.match(articles.find(item => item.id === 'history-paloma').visual.caption, /прототип/);
+  assert.match(articles.find(item => item.id === 'history-singapore').visual.caption, /прототип/);
 });

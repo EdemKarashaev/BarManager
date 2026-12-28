@@ -36,6 +36,13 @@ const photos = {
   'ice-station': require('../../assets/encyclopedia/lessons/ice-station.jpg'),
   'ice-lab': require('../../assets/encyclopedia/lessons/ice-lab.jpg'),
   'sparkling': require('../../assets/encyclopedia/lessons/sparkling.jpg'),
+  'classic-mai-tai': require('../../assets/encyclopedia/lessons/classic-mai-tai.jpg'),
+  'classic-mojito': require('../../assets/encyclopedia/lessons/classic-mojito.jpg'),
+  'classic-pina-colada': require('../../assets/encyclopedia/lessons/classic-pina-colada.jpg'),
+  'classic-singapore-sling': require('../../assets/encyclopedia/lessons/classic-singapore-sling.jpg'),
+  'classic-aperol-spritz': require('../../assets/encyclopedia/lessons/classic-aperol-spritz.jpg'),
+  'classic-paloma': require('../../assets/encyclopedia/lessons/classic-paloma.jpg'),
+  'classic-negroni': require('../../assets/encyclopedia/lessons/classic-negroni.jpg'),
 } as const;
 type Visual = NonNullable<Article['visual']>;
 const palette = [
