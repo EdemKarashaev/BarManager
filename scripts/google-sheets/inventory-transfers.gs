@@ -178,7 +178,7 @@ function syncDecemberTransferMatrix(sheet, items) {
       if (row < 0) {
         row = end - 1;
         sheet.insertRowsBefore(row + 1, 1);
-        sheet.getRange(row + 2, 3, 1, 20).copyTo(sheet.getRange(row + 1, 3, 1, 20), { formatOnly: true });
+        copyTransferEntryRow(sheet, row + 2, row + 1);
         refresh();
       }
 

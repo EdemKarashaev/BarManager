@@ -54,6 +54,15 @@ function formatDate(row: SummaryRow) {
   return match.slice(1).map(date => dateFormat.format(new Date(date))).join('–');
 }
 
+async function fetchSummaryPage(cursor: SummaryRow | undefined, signal: AbortSignal) {
+  const { data, error } = await supabase.rpc('get_inventory_transfer_summary', cursor ? {
+    p_before_sent_at: cursor.sent_at,
+    p_before_item_id: cursor.item_id,
+  } : {}).abortSignal(signal);
+  if (error || !Array.isArray(data)) throw error ?? new Error('Не удалось загрузить сводку.');
+  return { page: data.slice(0, PAGE_SIZE) as SummaryRow[], hasMore: data.length > PAGE_SIZE };
+}
+
 function TransferMatrix({ rows, locations, empty }: {
   rows: SummaryRow[];
   locations: readonly { name: string }[];
@@ -179,7 +188,10 @@ export function TransferSummary({ onClose, matrixLocations }: {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const exportRequest = useRef<AbortController | null>(null);
 
   const load = useCallback(async (cursor?: SummaryRow) => {
     if (request.current) return;
@@ -187,20 +199,10 @@ export function TransferSummary({ onClose, matrixLocations }: {
     request.current = controller;
 
     try {
-      const result = await supabase.rpc('get_inventory_transfer_summary', cursor ? {
-        p_before_sent_at: cursor.sent_at,
-        p_before_item_id: cursor.item_id,
-      } : {}).abortSignal(controller.signal);
-
+      const { page, hasMore } = await fetchSummaryPage(cursor, controller.signal);
       if (controller.signal.aborted) return;
-      if (result.error || !Array.isArray(result.data)) {
-        setError(true);
-        return;
-      }
-
-      const page = result.data.slice(0, PAGE_SIZE) as SummaryRow[];
       setRows(previous => cursor ? [...previous, ...page] : page);
-      setHasMore(result.data.length > PAGE_SIZE);
+      setHasMore(hasMore);
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
@@ -220,6 +222,7 @@ export function TransferSummary({ onClose, matrixLocations }: {
       active = false;
       request.current?.abort();
       request.current = null;
+      exportRequest.current?.abort();
     };
   }, [load]);
 
@@ -227,6 +230,60 @@ export function TransferSummary({ onClose, matrixLocations }: {
     setLoading(true);
     setError(false);
     void load(rows[rows.length - 1]);
+  }
+
+  async function downloadSummary() {
+    if (exportRequest.current) return;
+    const now = new Date();
+    const controller = new AbortController();
+    exportRequest.current = controller;
+    setExporting(true);
+    setExportError(false);
+
+    try {
+      const all: SummaryRow[] = [];
+      let cursor: SummaryRow | undefined;
+      for (;;) {
+        const { page, hasMore } = await fetchSummaryPage(cursor, controller.signal);
+        all.push(...page);
+        if (!hasMore) break;
+        cursor = page[page.length - 1];
+      }
+
+      const [{ buildTransferXls, transferDay, transferExportPeriod }, { shareBase64 }] = await Promise.all([
+        import('@/lib/transfer-summary-excel'),
+        import('@/lib/order-excel-export'),
+      ]);
+      if (controller.signal.aborted) return;
+      request.current?.abort();
+      request.current = null;
+      setRows(all);
+      setHasMore(false);
+      setLoading(false);
+      setError(false);
+
+      const period = transferExportPeriod(now);
+      const inPeriod = all.filter(row => {
+        const day = transferDay(new Date(row.sent_at));
+        return day >= period.start && day <= period.end;
+      });
+      const recipients = matrixLocations && [...new Set([
+        ...matrixLocations.map(location => location.name), ...inPeriod.map(row => row.recipient),
+      ])].sort(compareRestaurants);
+      const ordered = recipients ? inPeriod.sort((a, b) => compareRestaurants(a.sender, b.sender)) : inPeriod;
+      const data = ordered.map(row => ({
+        ...row,
+        date: formatDate(row),
+        label: row.status === 'pending_receipt' ? 'Ожидает приёмки' : statusLabels[row.status] ?? row.status,
+      }));
+      await shareBase64(buildTransferXls(data, period, recipients), `Перемещения_${period.start}_${period.end}.xls`,
+        'application/vnd.ms-excel', 'Сохранить сводку перемещений');
+    } catch {
+      if (!controller.signal.aborted) setExportError(true);
+    } finally {
+      exportRequest.current = null;
+      if (!controller.signal.aborted) setExporting(false);
+    }
   }
 
   const footer = loading ? (
@@ -248,10 +305,16 @@ export function TransferSummary({ onClose, matrixLocations }: {
         <View style={[styles.content, matrixLocations && styles.wideContent]} accessibilityViewIsModal>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Сводка перемещений</Text>
+            <Pressable accessibilityRole="button" disabled={exporting} onPress={() => void downloadSummary()} hitSlop={8}>
+              <Text style={{ color: exporting ? colors.muted : colors.accent, fontWeight: '700' }}>
+                {exporting ? 'Скачиваем…' : 'Скачать .xls'}
+              </Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
               <Text style={{ color: colors.accent, fontWeight: '700' }}>Закрыть</Text>
             </Pressable>
           </View>
+          {exportError && <Text accessibilityRole="alert" style={[styles.message, { color: colors.error }]}>Не удалось сохранить сводку.</Text>}
           {matrixLocations ? (
             <>
               <TransferMatrix rows={rows} locations={matrixLocations} empty={!loading && !error} />
