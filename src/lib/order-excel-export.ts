@@ -127,7 +127,7 @@ async function saveAndroidFile(
         'Скачивание отменено',
         'Папка для сохранения не выбрана.'
       );
-      return;
+      return false;
     }
 
     directoryUri = permission.directoryUri;
@@ -196,12 +196,11 @@ export async function shareBase64(
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
-    return;
+    return true;
   }
 
   if (Platform.OS === 'android') {
-    await saveAndroidFile(base64, filename, mimeType);
-    return;
+    return saveAndroidFile(base64, filename, mimeType);
   }
 
   if (!(await Sharing.isAvailableAsync())) {
@@ -258,3 +257,4 @@ export async function exportAllSuppliersZip(rows: ExportSummaryRow[], locations:
   const base64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE' });
   await shareBase64(base64, `Заказы_поставщики_${safeFileName(orderLabel)}.zip`, 'application/zip');
 }
+

@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { useAppTheme } from '@/providers/theme';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 type SummaryRow = {
@@ -179,8 +179,9 @@ function TransferMatrix({ rows, locations, empty }: {
   );
 }
 
-export function TransferSummary({ onClose, matrixLocations }: {
+export function TransferSummary({ onClose, matrixLocations, canManagePeriod = false }: {
   onClose: () => void;
+  canManagePeriod?: boolean;
   matrixLocations?: readonly { name: string }[];
 }) {
   const { colors } = useAppTheme();
@@ -189,6 +190,36 @@ export function TransferSummary({ onClose, matrixLocations }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const [periodStart, setPeriodStart] = useState('');
+  const [periodEnd, setPeriodEnd] = useState('');
+  const [refreshingSheet, setRefreshingSheet] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState('');
+  const refreshLock = useRef(false);
+  const snapshotId = useRef<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<string | null>(null);
+  const activeJob = jobStatus === 'pending' || jobStatus === 'processing';
+
+  function validPeriodDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T12:00:00Z');
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value;
+  }
+
+  function changePeriodStart(value: string) {
+    setPeriodStart(value);
+    const [year, month] = value.split('-').map(Number);
+    setPeriodEnd(validPeriodDate(value)
+      ? new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10)
+      : '');
+  }
+
+  const periodValid =
+    validPeriodDate(periodStart) &&
+    validPeriodDate(periodEnd) &&
+    periodEnd >= periodStart;
   const [exportError, setExportError] = useState(false);
   const request = useRef<AbortController | null>(null);
   const exportRequest = useRef<AbortController | null>(null);
@@ -226,6 +257,63 @@ export function TransferSummary({ onClose, matrixLocations }: {
     };
   }, [load]);
 
+  // Restore an in-flight close after the administrator leaves/reopens this screen.
+  useEffect(() => {
+    if (!canManagePeriod) return;
+    let active = true;
+    void (async () => {
+      const result = await supabase.from('transfer_sheet_refresh_requests')
+        .select('id,status,period_start,period_end,error_message')
+        .in('status',['pending','processing']).order('created_at',{ascending:false}).limit(1);
+      const job = result.data?.[0];
+      if (!active || result.error || !job) return;
+      setJobId(job.id);
+      setJobStatus(job.status);
+      setPeriodStart(job.period_start);
+      setPeriodEnd(job.period_end);
+      setPeriodOpen(true);
+    })();
+    return () => { active = false; };
+  }, [canManagePeriod]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      const result = await supabase.from('transfer_sheet_refresh_requests')
+        .select('status,error_message').eq('id',jobId!).single();
+      if (!active) return;
+      if (result.error || !result.data) {
+        setRefreshMessage('Не удалось проверить состояние. Повторяем проверку…');
+      } else {
+        const job = result.data;
+        setJobStatus(job.status);
+        if (job.status === 'completed') {
+          snapshotId.current = null;
+          setRefreshMessage('Таблица обновлена. Оригинальный XLSX сохранён в архиве.');
+          request.current?.abort();
+          request.current = null;
+          setLoading(true);
+          void load();
+          return;
+        }
+        if (job.status === 'failed') {
+          snapshotId.current = null;
+          setRefreshMessage((job.error_message || 'Обновление не выполнено.') + ' Скачайте таблицу повторно.');
+          return;
+        }
+        setRefreshMessage(job.error_message
+          ? 'Обновление приостановлено: ' + job.error_message
+          : job.status === 'pending' ? 'Запрос принят. Ожидаем синхронизацию Google Таблицы.'
+          : 'Сохраняем архив и обновляем Google Таблицу…');
+      }
+      timer = setTimeout(() => void poll(), 4000);
+    }
+    void poll();
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [jobId, load]);
+
   function loadMore() {
     setLoading(true);
     setError(false);
@@ -233,14 +321,67 @@ export function TransferSummary({ onClose, matrixLocations }: {
   }
 
   async function downloadSummary() {
-    if (exportRequest.current) return;
+    if (exportRequest.current || activeJob || refreshingSheet || (matrixLocations && !canManagePeriod)) return;
     const now = new Date();
     const controller = new AbortController();
     exportRequest.current = controller;
     setExporting(true);
     setExportError(false);
+    snapshotId.current = null;
+    setJobId(null);
+    setJobStatus(null);
+    setPeriodOpen(false);
 
     try {
+      if (canManagePeriod) {
+        const { data, error } = await supabase.functions.invoke(
+          'download-transfer-summary',
+          { body: {} }
+        );
+
+        if (error) throw error;
+
+        if (
+          data?.ok !== true ||
+          typeof data.file_base64 !== 'string' ||
+          typeof data.filename !== 'string' ||
+          !data.filename.endsWith('.xlsx') ||
+          typeof data.snapshot_id !== 'string'
+        ) {
+          throw new Error('Сервер не вернул файл XLSX.');
+        }
+
+        if (controller.signal.aborted) return;
+
+        const { shareBase64 } = await import(
+          '@/lib/order-excel-export'
+        );
+
+        const saved = await shareBase64(
+          data.file_base64,
+          data.filename,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Сохранить сводную таблицу'
+        );
+
+        if (saved === false || controller.signal.aborted) return;
+
+        const { transferExportPeriod } = await import(
+          '@/lib/transfer-summary-excel'
+        );
+
+        if (!data.sheet_revision) throw new Error('Не удалось проверить версию Google Таблицы.');
+        snapshotId.current = data.snapshot_id;
+        const nextPeriod = transferExportPeriod(now);
+
+        setPeriodStart(nextPeriod.start);
+        setPeriodEnd(nextPeriod.end);
+        setRefreshMessage('');
+        setPeriodOpen(true);
+
+        return;
+      }
+
       const all: SummaryRow[] = [];
       let cursor: SummaryRow | undefined;
       for (;;) {
@@ -276,13 +417,51 @@ export function TransferSummary({ onClose, matrixLocations }: {
         date: formatDate(row),
         label: row.status === 'pending_receipt' ? 'Ожидает приёмки' : statusLabels[row.status] ?? row.status,
       }));
-      await shareBase64(buildTransferXls(data, period, recipients), `Перемещения_${period.start}_${period.end}.xls`,
-        'application/vnd.ms-excel', 'Сохранить сводку перемещений');
+      const filename =
+        `Перемещения_${period.start}_${period.end}.xls`;
+
+      const fileBase64 =
+        buildTransferXls(data, period, recipients);
+
+      const saved = await shareBase64(
+        fileBase64,
+        filename,
+        'application/vnd.ms-excel',
+        'Сохранить сводку перемещений'
+      );
+
+      if (saved === false) return;
     } catch {
       if (!controller.signal.aborted) setExportError(true);
     } finally {
       exportRequest.current = null;
       if (!controller.signal.aborted) setExporting(false);
+    }
+  }
+
+  async function refreshTransferSheet() {
+    if (!canManagePeriod || !periodValid || refreshLock.current || activeJob || !snapshotId.current) return;
+    refreshLock.current = true;
+    setRefreshingSheet(true);
+    setRefreshMessage('');
+    try {
+      const { data, error } = await supabase.functions.invoke('download-transfer-summary', {
+        body: {action:'close-period', snapshot_id:snapshotId.current,
+          period_start:periodStart, period_end:periodEnd},
+      });
+      if (error) {
+        const response = await error.context?.json?.().catch(() => null);
+        throw new Error(response?.error || 'Не удалось отправить запрос. Повторите.');
+      }
+      if (!data?.ok || typeof data.request_id !== 'string') throw new Error('Сервер не подтвердил запрос.');
+      setJobStatus('pending');
+      setJobId(data.request_id);
+      setRefreshMessage('Запрос принят. Ожидаем обновление Google Таблицы.');
+    } catch (e) {
+      setRefreshMessage(e instanceof Error ? e.message : 'Не удалось отправить запрос на обновление.');
+    } finally {
+      refreshLock.current = false;
+      setRefreshingSheet(false);
     }
   }
 
@@ -305,15 +484,129 @@ export function TransferSummary({ onClose, matrixLocations }: {
         <View style={[styles.content, matrixLocations && styles.wideContent]} accessibilityViewIsModal>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Сводка перемещений</Text>
-            <Pressable accessibilityRole="button" disabled={exporting} onPress={() => void downloadSummary()} hitSlop={8}>
+            {(!matrixLocations || canManagePeriod) && <Pressable accessibilityRole="button" disabled={exporting || activeJob || refreshingSheet} onPress={() => void downloadSummary()} hitSlop={8}>
               <Text style={{ color: exporting ? colors.muted : colors.accent, fontWeight: '700' }}>
-                {exporting ? 'Скачиваем…' : 'Скачать .xls'}
+                {exporting ? 'Скачиваем…' : canManagePeriod
+                  ? 'Скачать таблицу (.xlsx)'
+                  : 'Скачать таблицу (.xls)'}
               </Text>
-            </Pressable>
+            </Pressable>}
             <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
               <Text style={{ color: colors.accent, fontWeight: '700' }}>Закрыть</Text>
             </Pressable>
           </View>
+          {periodOpen && canManagePeriod && (
+            <View style={{
+              padding: 16,
+              marginBottom: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 12,
+              backgroundColor: colors.surface,
+              gap: 12,
+            }}>
+              <Text style={{
+                color: colors.text,
+                fontSize: 18,
+                fontWeight: '700',
+              }}>
+                Обновление таблицы перемещений
+              </Text>
+
+              <Text style={{ color: colors.muted }}>
+                Дата начала (ГГГГ-ММ-ДД)
+              </Text>
+
+              <TextInput
+                value={periodStart}
+                onChangeText={changePeriodStart}
+                editable={!activeJob && !refreshingSheet && jobStatus !== 'completed'}
+                placeholder="2026-12-28"
+                placeholderTextColor={colors.muted}
+                maxLength={10}
+                style={{
+                  color: colors.text,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              />
+
+              <Text style={{ color: colors.muted }}>
+                Дата окончания (ГГГГ-ММ-ДД)
+              </Text>
+
+              <TextInput
+                value={periodEnd}
+                editable={false}
+                placeholder="2027-01-31"
+                placeholderTextColor={colors.muted}
+                maxLength={10}
+                style={{
+                  color: colors.text,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              />
+
+              {periodValid ? (
+                <Text style={{
+                  color: colors.text,
+                  fontWeight: '700',
+                }}>
+                  {periodStart.split('-').reverse().join('.')}
+                  {' — '}
+                  {periodEnd.split('-').reverse().join('.')}
+                </Text>
+              ) : (
+                <Text style={{ color: colors.error }}>
+                  Проверьте даты выбранного периода.
+                </Text>
+              )}
+
+              <Text style={{ color: colors.muted }}>
+                По три свободные строки на ресторан.
+              </Text>
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={!periodValid || refreshingSheet || activeJob || !snapshotId.current}
+                onPress={() => void refreshTransferSheet()}
+                style={{
+                  backgroundColor: colors.accent,
+                  opacity: !periodValid || refreshingSheet || activeJob || !snapshotId.current ? 0.5 : 1,
+                  borderRadius: 10,
+                  padding: 14,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700' }}>
+                  {refreshingSheet
+                    ? 'Отправляем запрос…'
+                    : activeJob ? 'Обновление выполняется…' : 'Обновить таблицу'}
+                </Text>
+              </Pressable>
+
+              {!!refreshMessage && (
+                <Text style={{ color: colors.text }}>
+                  {refreshMessage}
+                </Text>
+              )}
+
+              <Pressable onPress={() => setPeriodOpen(false)}>
+                <Text style={{
+                  color: colors.accent,
+                  fontWeight: '700',
+                  paddingVertical: 8,
+                }}>
+                  {activeJob || jobStatus === 'completed' ? 'Скрыть' : 'Отмена'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
           {exportError && <Text accessibilityRole="alert" style={[styles.message, { color: colors.error }]}>Не удалось сохранить сводку.</Text>}
           {matrixLocations ? (
             <>
