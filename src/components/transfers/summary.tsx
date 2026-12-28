@@ -179,9 +179,10 @@ function TransferMatrix({ rows, locations, empty }: {
   );
 }
 
-export function TransferSummary({ onClose, matrixLocations }: {
+export function TransferSummary({ onClose, matrixLocations, canDownload = false }: {
   onClose: () => void;
   matrixLocations?: readonly { name: string }[];
+  canDownload?: boolean;
 }) {
   const { colors } = useAppTheme();
   const [rows, setRows] = useState<SummaryRow[]>([]);
@@ -233,51 +234,27 @@ export function TransferSummary({ onClose, matrixLocations }: {
   }
 
   async function downloadSummary() {
-    if (exportRequest.current) return;
-    const now = new Date();
+    if (!canDownload || exportRequest.current) return;
     const controller = new AbortController();
     exportRequest.current = controller;
     setExporting(true);
     setExportError(false);
 
     try {
-      const all: SummaryRow[] = [];
-      let cursor: SummaryRow | undefined;
-      for (;;) {
-        const { page, hasMore } = await fetchSummaryPage(cursor, controller.signal);
-        all.push(...page);
-        if (!hasMore) break;
-        cursor = page[page.length - 1];
-      }
-
-      const [{ buildTransferXls, transferDay, transferExportPeriod }, { shareBase64 }] = await Promise.all([
-        import('@/lib/transfer-summary-excel'),
-        import('@/lib/order-excel-export'),
-      ]);
-      if (controller.signal.aborted) return;
-      request.current?.abort();
-      request.current = null;
-      setRows(all);
-      setHasMore(false);
-      setLoading(false);
-      setError(false);
-
-      const period = transferExportPeriod(now);
-      const inPeriod = all.filter(row => {
-        const day = transferDay(new Date(row.sent_at));
-        return day >= period.start && day <= period.end;
+      const { data, error } = await supabase.functions.invoke('download-transfer-summary', {
+        body: {},
       });
-      const recipients = matrixLocations && [...new Set([
-        ...matrixLocations.map(location => location.name), ...inPeriod.map(row => row.recipient),
-      ])].sort(compareRestaurants);
-      const ordered = recipients ? inPeriod.sort((a, b) => compareRestaurants(a.sender, b.sender)) : inPeriod;
-      const data = ordered.map(row => ({
-        ...row,
-        date: formatDate(row),
-        label: row.status === 'pending_receipt' ? 'Ожидает приёмки' : statusLabels[row.status] ?? row.status,
-      }));
-      await shareBase64(buildTransferXls(data, period, recipients), `Перемещения_${period.start}_${period.end}.xls`,
-        'application/vnd.ms-excel', 'Сохранить сводку перемещений');
+      if (error) throw error;
+      if (data?.ok !== true || typeof data.file_base64 !== 'string' ||
+          typeof data.filename !== 'string' || !data.filename.endsWith('.xlsx') ||
+          typeof data.snapshot_id !== 'string') {
+        throw new Error('Сервер не вернул сохраненный файл XLSX.');
+      }
+      if (controller.signal.aborted) return;
+      const { shareBase64 } = await import('@/lib/order-excel-export');
+      await shareBase64(data.file_base64, data.filename,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Сохранить сводную таблицу');
     } catch {
       if (!controller.signal.aborted) setExportError(true);
     } finally {
@@ -305,11 +282,11 @@ export function TransferSummary({ onClose, matrixLocations }: {
         <View style={[styles.content, matrixLocations && styles.wideContent]} accessibilityViewIsModal>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Сводка перемещений</Text>
-            <Pressable accessibilityRole="button" disabled={exporting} onPress={() => void downloadSummary()} hitSlop={8}>
+            {canDownload && <Pressable accessibilityRole="button" disabled={exporting} onPress={() => void downloadSummary()} hitSlop={8}>
               <Text style={{ color: exporting ? colors.muted : colors.accent, fontWeight: '700' }}>
-                {exporting ? 'Скачиваем…' : 'Скачать .xls'}
+                {exporting ? 'Скачиваем…' : 'Скачать .xlsx'}
               </Text>
-            </Pressable>
+            </Pressable>}
             <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
               <Text style={{ color: colors.accent, fontWeight: '700' }}>Закрыть</Text>
             </Pressable>
