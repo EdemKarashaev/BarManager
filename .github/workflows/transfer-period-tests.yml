@@ -1,0 +1,53 @@
+name: Transfer period tests
+on:
+  pull_request:
+    paths:
+      - 'src/app/transfers/**'
+      - 'src/components/transfers/**'
+      - 'src/lib/order-excel-export.ts'
+      - 'scripts/google-sheets/**'
+      - 'supabase/functions/*transfer*/**'
+      - 'supabase/migrations/*transfer*.sql'
+      - 'tests/*transfer*.test.mjs'
+      - 'tests/sql/transfer-period-close.test.sql'
+      - '.github/workflows/transfer-period-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: localtest
+          POSTGRES_DB: transfer_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Transfer-specific unit tests
+        run: node --test tests/transfer-download-snapshot.test.mjs tests/transfer-period-close.test.mjs
+      - name: Isolated Postgres migration and archive lifecycle
+        env:
+          PGPASSWORD: localtest
+        run: psql -h localhost -U postgres -d transfer_test -v ON_ERROR_STOP=1 -f tests/sql/transfer-period-close.test.sql
+  app-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
