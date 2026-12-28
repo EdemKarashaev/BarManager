@@ -20,7 +20,7 @@ function fixture(){
 test('rollover archives first at caller, then request plan changes only dates and totals',()=>{
  const next=ctx.activeWriteoffPeriod('2027-02-01','2027-02-28');
  const {meta,grids}=fixture();
- const req=ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id);
+ const req=ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id,{});
  assert.equal(req.filter(r=>r.deleteDimension).length,8);
  assert.ok(req.every(r=>!r.deleteSheet));
  assert.ok(req.some(r=>r.updateSpreadsheetProperties?.properties.title==='Списания Бар Февраль 2027'));
@@ -32,9 +32,15 @@ test('unknown formulas and changed headers cannot be cleared',()=>{
  const next=ctx.activeWriteoffPeriod('2027-02-01','2027-03-31');
  let {meta,grids}=fixture();
  grids['Фьюче'][2][4]='=VLOOKUP(A3,A:D,2,FALSE)';
- assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id),/Неизвестная формула/);
+ assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id,{}),/Неизвестная формула/);
  ({meta,grids}=fixture());
  grids['Озерки'][1][3]=27;
- assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id),/Проверьте даты/);
- assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,''),/Нет сохранённого снимка/);
+ assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id,{}),/Проверьте даты/);
+ assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,'',{}),/Нет сохранённого снимка/);
+});
+
+test('unresolved manual review blocks a destructive rollover',()=>{
+ const next=ctx.activeWriteoffPeriod('2027-02-01','2027-02-28');
+ const {meta,grids}=fixture();
+ assert.throws(()=>ctx.buildWriteoffRolloverRequests(meta,grids,current,next,id,{'Площадь':['Мандарин']}),/ручной проверке/);
 });
