@@ -1,3 +1,4 @@
+import { shareBase64 } from '@/lib/order-excel-export';
 import { TransferSummary } from '@/components/transfers/summary';
 import { palettes, useAppTheme, type Appearance } from '@/providers/theme';
 
@@ -30,6 +31,14 @@ type Transfer = {
   sender_comment: string | null;
 };
 
+type ArchiveSummary = {
+  id: string;
+  period_start: string;
+  period_end: string;
+  filename: string;
+  created_at: string;
+};
+
 type Location = {
   id: string;
   name: string;
@@ -57,12 +66,9 @@ const STATUS: Record<string, string> = {
   cancelled: 'Отменено',
 };
 
-// November 2026 in Moscow time, matching the restaurants' calendar.
-const ARCHIVE_START = '2026-11-01T00:00:00+03:00';
-const ARCHIVE_END = '2026-12-01T00:00:00+03:00';
 const TRANSFER_COLUMNS = 'id,from_location_id,to_location_id,created_by,status,created_at,sent_at,sender_comment';
 
-async function loadTransferPages(archive: boolean): Promise<Transfer[]> {
+async function loadTransferPages(): Promise<Transfer[]> {
   const pageSize = 200;
   const transfers: Transfer[] = [];
 
@@ -70,11 +76,7 @@ async function loadTransferPages(archive: boolean): Promise<Transfer[]> {
     const query = supabase
       .from('inventory_transfers')
       .select(TRANSFER_COLUMNS);
-    const { data, error } = await (archive
-      ? query.gte('created_at', ARCHIVE_START).lt('created_at', ARCHIVE_END)
-        .neq('status', 'pending_receipt')
-      : query.or(`status.eq.pending_receipt,created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
-        .not('status', 'in', '(completed,cancelled)'))
+    const { data, error } = await query.is('archived_at', null)
       .order('created_at', { ascending: false })
       .order('id')
       .range(offset, offset + pageSize - 1);
@@ -97,7 +99,8 @@ export default function TransfersScreen() {
   const [tab, setTab] = useState<Tab>('incoming');
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
-  const [archivedTransfers, setArchivedTransfers] = useState<Transfer[]>([]);
+  const [archives, setArchives] = useState<ArchiveSummary[]>([]);
+  const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -118,18 +121,9 @@ export default function TransfersScreen() {
       const user = userResult.data.user;
       if (!user) throw new Error('Необходимо войти в приложение');
 
-      const [closedResult, openTransfers, archive, locationResult, accessResult, staffLocationResult, adminResult] =
+      const [openTransfers, locationResult, accessResult, staffLocationResult, adminResult] =
         await Promise.all([
-          supabase
-            .from('inventory_transfers')
-            .select(TRANSFER_COLUMNS)
-            .or(`created_at.lt.${ARCHIVE_START},created_at.gte.${ARCHIVE_END}`)
-            .in('status', ['completed', 'cancelled'])
-            .order('created_at', { ascending: false })
-            .limit(200),
-
-          loadTransferPages(false),
-          loadTransferPages(true),
+          loadTransferPages(),
 
           fetchTransferLocationNames(),
 
@@ -142,7 +136,6 @@ export default function TransfersScreen() {
           supabase.rpc('is_inventory_admin'),
         ]);
 
-      if (closedResult.error) throw closedResult.error;
       if (accessResult.error) throw accessResult.error;
       if (staffLocationResult.error) throw staffLocationResult.error;
       if (adminResult.error) {
@@ -151,10 +144,18 @@ export default function TransfersScreen() {
 
       setIsAdmin(adminResult.data === true);
       setUserId(user.id);
-      const closed = (closedResult.data ?? []) as Transfer[];
-      const closedIds = new Set(closed.map(item => item.id));
-      setTransfers([...openTransfers.filter(item => !closedIds.has(item.id)), ...closed]);
-      setArchivedTransfers(archive);
+      setTransfers(openTransfers);
+      if (adminResult.data === true) {
+        const result = await supabase
+          .from('transfer_summary_archives')
+          .select('id,period_start,period_end,filename,created_at')
+          .order('period_start', { ascending: false });
+
+        if (result.error) throw result.error;
+        setArchives(result.data ?? []);
+      } else {
+        setArchives([]);
+      }
       setLocations(locationResult);
       const orderLocations = (accessResult.data ?? []).map(item => item.location_id);
       setMyLocations([...new Set([
@@ -196,7 +197,7 @@ export default function TransfersScreen() {
     return transferLocationName(locations, id);
   }
 
-  const tabTransfers = tab === 'archive' ? archivedTransfers : transfers;
+  const tabTransfers = transfers;
   const visibleTransfers = tabTransfers.filter((transfer) => {
     const isSender =
       isAdmin ||
@@ -210,6 +211,37 @@ export default function TransfersScreen() {
 
     return (isSender || isRecipient) && (tab === 'archive' || isClosed);
   });
+
+  async function downloadArchive(archive: ArchiveSummary) {
+    if (archiveBusy || !isAdmin) return;
+    setArchiveBusy(archive.id);
+
+    try {
+      const { data, error } = await supabase
+        .from('transfer_summary_archives')
+        .select('file_base64,filename')
+        .eq('id', archive.id)
+        .single();
+
+      if (error) throw error;
+
+      await shareBase64(
+        data.file_base64,
+        data.filename,
+        data.filename.endsWith('.xlsx')
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/vnd.ms-excel',
+        'Скачать архивную сводную'
+      );
+    } catch (e) {
+      Alert.alert(
+        'Ошибка скачивания',
+        e instanceof Error ? e.message : 'Не удалось скачать архив.'
+      );
+    } finally {
+      setArchiveBusy(null);
+    }
+  }
 
   async function sendDraft(transfer: Transfer) {
     if (sendingId) return;
@@ -296,8 +328,12 @@ export default function TransfersScreen() {
       </Pressable>
       {summaryOpen && (
         <TransferSummary
-          matrixLocations={isAdmin ? locations : undefined}
-          onClose={() => setSummaryOpen(false)}
+          matrixLocations={isAdmin || canEditTransfers ? locations : undefined}
+          canManagePeriod={isAdmin}
+          onClose={() => {
+            setSummaryOpen(false);
+            void load();
+          }}
         />
       )}
 
@@ -348,8 +384,51 @@ export default function TransfersScreen() {
           contentContainerStyle={styles.list}
           refreshControl={undefined}
         >
-          {tab === 'archive' && <Text style={styles.archiveMonth}>Ноябрь 2026</Text>}
-          {visibleTransfers.length === 0 ? (
+          {tab === 'archive' ? (
+            <>
+              <Text style={styles.archiveMonth}>
+                Архив сводных таблиц
+              </Text>
+
+              {!isAdmin ? (
+                <Text style={styles.empty}>
+                  Полные архивные сводные доступны администратору.
+                </Text>
+              ) : archives.length === 0 ? (
+                <Text style={styles.empty}>
+                  Сохранённых сводных пока нет.
+                </Text>
+              ) : archives.map(archive => (
+                <View key={archive.id} style={styles.card}>
+                  <Text style={styles.route}>
+                    Сводная по перемещениям
+                  </Text>
+                  <Text style={styles.date}>
+                    {archive.period_start.split('-').reverse().join('.')}
+                    {' — '}
+                    {archive.period_end.split('-').reverse().join('.')}
+                  </Text>
+                  <Text style={styles.comment}>
+                    {archive.filename}
+                  </Text>
+                  <Pressable
+                    disabled={archiveBusy !== null}
+                    style={[
+                      styles.sendButton,
+                      archiveBusy !== null && styles.disabled
+                    ]}
+                    onPress={() => void downloadArchive(archive)}
+                  >
+                    <Text style={styles.buttonText}>
+                      {archiveBusy === archive.id
+                        ? 'Скачиваем…'
+                        : 'Скачать Excel'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
+            </>
+          ) : visibleTransfers.length === 0 ? (
             <Text style={styles.empty}>
               В этом разделе пока нет перемещений.
             </Text>
@@ -595,5 +674,3 @@ const makeThemestyles = (bmMode: Appearance) => StyleSheet.create({
 });
 const themeCachestyles = { dark: makeThemestyles('dark'), light: makeThemestyles('light'), winter: makeThemestyles('winter') };
 const getThemestyles = (mode: Appearance) => themeCachestyles[mode];
-
-

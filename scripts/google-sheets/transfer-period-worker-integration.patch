@@ -1,0 +1,18 @@
+--- Code.gs (live v3)
++++ Code.gs (working head with closure feature flag)
+@@
+-    let items = transferExportRequest(url, token);
+     const receiptToken = settings.getProperty('TRANSFER_SHEETS_RECEIPT_TOKEN');
++    if (processTransferCloseJob(spreadsheet, matrix, url, token, receiptToken)) return;
++    let items = transferExportRequest(url, token);
+@@
+-    if (!rowCount) { syncDecemberTransferMatrix(matrix, items); SpreadsheetApp.flush(); return; }
++    if (!rowCount) { syncDecemberTransferMatrix(matrix, items); if (settings.getProperty('TRANSFER_CLOSE_ENABLED') === 'true') maintainTransferRowReserveLocked(matrix); SpreadsheetApp.flush(); return; }
+@@
+     syncDecemberTransferMatrix(matrix, items);
++    if (settings.getProperty('TRANSFER_CLOSE_ENABLED') === 'true') maintainTransferRowReserveLocked(matrix);
+     SpreadsheetApp.flush();
+@@
+   if (!period) return day.startsWith('2026-12-');
++  if (PropertiesService.getScriptProperties().getProperty('TRANSFER_CLOSE_ENABLED') === 'true') return status !== 'draft';
+   return status !== 'draft' && ((day >= period.start && day <= period.end) || !['completed','cancelled'].includes(status));

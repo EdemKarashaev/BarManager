@@ -28,14 +28,13 @@ Deno.serve(async (request) => {
   const headers = { 'Cache-Control': 'no-store' };
   const receipt = request.method === 'POST';
   const secret = Deno.env.get(receipt ? 'TRANSFER_SHEETS_RECEIPT_TOKEN' : 'TRANSFER_SHEETS_TOKEN');
-  const start = Deno.env.get('TRANSFER_SHEETS_START_AT');
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
   if (request.method !== 'GET' && !receipt) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
   }
-  if (!secret || !url || !serviceKey || (!receipt && (!start || !Number.isFinite(Date.parse(start))))) {
+  if (!secret || !url || !serviceKey) {
     return new Response(null, { status: 503, headers });
   }
 
@@ -44,6 +43,52 @@ Deno.serve(async (request) => {
   const expected = encoder.encode(`Bearer ${secret}`);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     return new Response(null, { status: 401, headers });
+  }
+
+  const action = new URL(request.url).searchParams.get('action');
+
+  // Worker requests use the existing receipt secret; service-role RPCs
+  // are not callable by clients. Legacy unauthenticated queue writes are gone.
+  if (action) {
+    if (!receipt) return new Response(null, {status: 405, headers});
+    try {
+      const job = await request.json();
+      if (!job || typeof job !== 'object') return new Response(null, {status: 400, headers});
+      const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+      if (action !== 'claim-close' && (typeof job.id !== 'string' || !uuid.test(job.id))) {
+        return new Response(null, {status: 400, headers});
+      }
+      let rpc: string;
+      let params: Record<string, unknown>;
+      switch (action) {
+        case 'claim-close':
+          rpc = 'claim_transfer_period_close'; params = {}; break;
+        case 'prepare-close':
+          if (!Array.isArray(job.item_ids) || !job.item_ids.every((id: unknown) =>
+            typeof id === 'string' && uuid.test(id)) || !job.plan ||
+            typeof job.sheet_revision !== 'string') return new Response(null, {status: 400, headers});
+          rpc = 'prepare_transfer_period_close';
+          params = {p_id:job.id,p_sheet_revision:job.sheet_revision,p_item_ids:job.item_ids,
+            p_plan:job.plan,p_archive_name:job.archive_name}; break;
+        case 'complete-close':
+          rpc = 'complete_transfer_period_close'; params = {p_id:job.id}; break;
+        case 'report-close-error':
+          rpc = 'report_transfer_period_close_error';
+          params = {p_id:job.id,p_error:String(job.error_message ?? '').slice(0,1000)}; break;
+        default: return new Response(null, {status:404,headers});
+      }
+      const result = await fetch(new URL('/rest/v1/rpc/' + rpc, url), {
+        method:'POST', headers:{apikey:serviceKey,Authorization:`Bearer ${serviceKey}`,
+          'Content-Type':'application/json'}, body:JSON.stringify(params),
+      });
+      const value = await result.json();
+      if (!result.ok) return Response.json({error:value.code==='P0001'?value.message:'Transfer close RPC failed'},
+        {status:409,headers});
+      return Response.json(value,{headers});
+    } catch (error) {
+      console.error('Transfer close worker failed:', error);
+      return Response.json({error:'Worker unavailable'},{status:502,headers});
+    }
   }
 
   if (receipt) {
@@ -80,8 +125,9 @@ Deno.serve(async (request) => {
 
   const query = new URL('/rest/v1/inventory_transfer_items', url);
   query.searchParams.set('select', batchColumns);
-  query.searchParams.set('transfer.sent_at', `gte.${new Date(start!).toISOString()}`);
+  query.searchParams.set('transfer.sent_at', 'not.is.null');
   query.searchParams.set('transfer.status', 'neq.draft');
+  query.searchParams.set('transfer.archived_at', 'is.null');
   query.searchParams.set('order', 'id.asc');
   query.searchParams.set('limit', String(pageSize));
 

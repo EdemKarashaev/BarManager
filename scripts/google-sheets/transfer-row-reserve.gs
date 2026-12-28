@@ -1,98 +1,78 @@
 const TRANSFER_RESERVE_SPREADSHEET = '16np_sQymcag7f5MepimuLeUjKidn3qrk2SB8GNwle2o';
 const TRANSFER_RESERVE_TAB = 72009819;
 const TRANSFER_RESERVE_SIZE = 3;
-
 function installTransferRowReserve() {
   const triggers = ScriptApp.getProjectTriggers();
-  if (!triggers.some(trigger => trigger.getHandlerFunction() === 'onTransferReserveEdit')) {
-    ScriptApp.newTrigger('onTransferReserveEdit').forSpreadsheet(TRANSFER_RESERVE_SPREADSHEET).onEdit().create();
-  }
-  if (!triggers.some(trigger => trigger.getHandlerFunction() === 'maintainTransferRowReserve')) {
-    ScriptApp.newTrigger('maintainTransferRowReserve').timeBased().everyMinutes(5).create();
-  }
+  if (!triggers.some(t => t.getHandlerFunction() === 'onTransferReserveEdit')) ScriptApp.newTrigger('onTransferReserveEdit').forSpreadsheet(TRANSFER_RESERVE_SPREADSHEET).onEdit().create();
+  if (!triggers.some(t => t.getHandlerFunction() === 'maintainTransferRowReserve')) ScriptApp.newTrigger('maintainTransferRowReserve').timeBased().everyMinutes(5).create();
   maintainTransferRowReserve();
 }
-
 function onTransferReserveEdit(event) {
-  const range = event.range;
-  if (range.getSheet().getSheetId() === TRANSFER_RESERVE_TAB &&
-      range.getLastRow() >= 3 && range.getColumn() <= 22 && range.getLastColumn() >= 3) {
-    maintainTransferRowReserve();
-  }
+  if (!event || !event.range) return;
+  const r = event.range;
+  if (r.getSheet().getSheetId() === TRANSFER_RESERVE_TAB && r.getLastRow() >= 3 && r.getColumn() <= 22 && r.getLastColumn() >= 3) maintainTransferRowReserve();
 }
-
+function transferReserveBlank(values, formulas, notes) {
+  return !values.some((v,c) => c !== 1 && v !== '') && !formulas.some(Boolean) && !notes.some((n,c) => n && !(c === 3 && n.trim() === 'Сначала укажите дату отправки в столбце C, затем выберите наименование товара.'));
+}
 function copyTransferEntryRow(sheet, sourceRow, targetRow) {
-  const source = sheet.getRange(sourceRow, 3, 1, 20);
-  const target = sheet.getRange(targetRow, 3, 1, 20);
+  const source = sheet.getRange(sourceRow,3,1,20), target = sheet.getRange(targetRow,3,1,20);
   const merges = [...source.getMergedRanges(), ...target.getMergedRanges()];
   let first = 3;
-  for (let column = 3; column <= 23; column++) {
-    if (column !== 23 && !merges.some(range => column >= range.getColumn() && column <= range.getLastColumn())) continue;
-    if (column > first) {
-      const from = sheet.getRange(sourceRow, first, 1, column - first);
-      const to = sheet.getRange(targetRow, first, 1, column - first);
-      from.copyTo(to, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-      from.copyTo(to, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
-    }
-    first = column + 1;
+  for (let c=3;c<=23;c++) {
+    if (c!==23 && !merges.some(m=>c>=m.getColumn() && c<=m.getLastColumn())) continue;
+    if(c>first){const from=sheet.getRange(sourceRow,first,1,c-first),to=sheet.getRange(targetRow,first,1,c-first);from.copyTo(to,SpreadsheetApp.CopyPasteType.PASTE_FORMAT,false);from.copyTo(to,SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION,false);}
+    first=c+1;
   }
 }
-
+function transferReservePlan(sheet) {
+  const last = Math.max(3,sheet.getLastRow());
+  const merges = sheet.getRange(3,2,sheet.getMaxRows()-2,1).getMergedRanges();
+  const end = Math.max(last,...merges.map(m=>m.getLastRow()));
+  const range=sheet.getRange(1,1,end,sheet.getLastColumn());
+  const v=range.getValues(), f=range.getFormulas(), n=range.getNotes();
+  if(v[0][1]!=='Отправитель'||v[0][3]!=='Наименование')throw new Error('Изменилась шапка');
+  const starts=v.flatMap((r,i)=>i>=2&&String(r[1]).trim()?[i+1]:[]);
+  return starts.map((start,i)=>{
+    const finish=starts[i+1]?starts[i+1]-1:end;
+    const blank=[], protectedRows=[];
+    for(let r=start;r<=finish;r++){
+      if(transferReserveBlank(v[r-1],f[r-1],n[r-1]))blank.push(r);
+      else if(v[r-1][3]==='')protectedRows.push({row:r,values:v[r-1].flatMap((x,c)=>c!==1&&x!==''?[{column:c+1,value:String(x)}]:[]),notes:n[r-1].flatMap((x,c)=>x?[{column:c+1,note:x}]:[]),formulas:f[r-1].flatMap((x,c)=>x?[c+1]:[])});
+    }
+    return {sender:v[start-1][1],start,end:finish,blank,protectedRows};
+  });
+}
+function testTransferRowReserve(){const sheet=SpreadsheetApp.openById(TRANSFER_RESERVE_SPREADSHEET).getSheets().find(s=>s.getSheetId()===TRANSFER_RESERVE_TAB);console.log(JSON.stringify(transferReservePlan(sheet),null,2));}
 function maintainTransferRowReserve() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
-
   try {
-    const sheet = SpreadsheetApp.openById(TRANSFER_RESERVE_SPREADSHEET)
-      .getSheets().find(tab => tab.getSheetId() === TRANSFER_RESERVE_TAB);
+    if (transferCloseBusy()) return;
+    const sheet = SpreadsheetApp.openById(TRANSFER_RESERVE_SPREADSHEET).getSheets().find(s => s.getSheetId() === TRANSFER_RESERVE_TAB);
     if (!sheet) throw new Error('Вкладка перемещений не найдена');
-
-    const lastRow = sheet.getLastRow();
-    if (lastRow < 3) return;
-    const input = sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns());
-    const values = input.getValues();
-    if (values[0][1] !== 'Отправитель' || values[0][3] !== 'Наименование') {
-      throw new Error('Изменилась шапка листа перемещений');
-    }
-
-    const formulas = input.getFormulas();
-    const notes = input.getNotes();
-    const blocks = values.flatMap((row, index) => index >= 2 && String(row[1]).trim() ? [index + 1] : []);
-    const senderRanges = sheet.getRange(3, 2, sheet.getMaxRows() - 2, 1).getMergedRanges();
-
-    // Work upward so inserted rows never shift a block that still needs checking.
-    for (let index = blocks.length - 1; index >= 0; index--) {
-      const start = blocks[index];
-      const senderRange = senderRanges.find(range => range.getRow() === start && range.getColumn() === 2);
-      const end = blocks[index + 1] ? blocks[index + 1] - 1 : Math.max(lastRow, senderRange?.getLastRow() ?? start);
-      const blank = [];
-
-      for (let row = start; row <= end; row++) {
-        const hasValues = values[row - 1].some((value, column) => column !== 1 && value !== '');
-        const hasNotes = notes[row - 1].some((note, column) => note &&
-          (column !== 3 || note !== 'Сначала укажите дату отправки в столбце C, затем выберите наименование товара.'));
-        if (!hasValues && !formulas[row - 1].some(Boolean) && !hasNotes) {
-          blank.push(row);
-        }
-      }
-
-      const extra = TRANSFER_RESERVE_SIZE - blank.length;
-      if (extra < 0) {
-        // Keep the sender label and the bottom border of the block.
-        const removable = blank.filter(row => row !== start && row !== end);
-        for (const row of removable.slice(0, -extra).reverse()) sheet.deleteRow(row);
-        continue;
-      }
-      if (extra === 0) continue;
-      if (end === start) throw new Error('Слишком короткий блок отправителя: ' + values[start - 1][1]);
-
-      const templateRow = blank[blank.length - 1] ?? end;
+    maintainTransferRowReserveLocked(sheet);
+  } finally { lock.releaseLock(); }
+}
+function maintainTransferRowReserveLocked(sheet) {
+  const blocks = transferReservePlan(sheet);
+  for (const block of blocks.reverse()) {
+    const {start, end, blank, sender} = block;
+    const extra = TRANSFER_RESERVE_SIZE - blank.length;
+    if (extra > 0) {
+      if (end <= start) throw new Error('Слишком короткий блок: ' + sender);
+      const template = blank[blank.length - 1] ?? end;
       sheet.insertRowsBefore(end, extra);
-      const sourceRow = templateRow < end ? templateRow : templateRow + extra;
-      for (let row = end; row < end + extra; row++) copyTransferEntryRow(sheet, sourceRow, row);
+      const source = template < end ? template : template + extra;
+      for (let r = end; r < end + extra; r++) copyTransferEntryRow(sheet, source, r);
+    } else if (extra < 0) {
+      const removable = blank.filter(r => r !== start && r !== end);
+      for (const r of removable.slice(0, -extra).reverse()) {
+        const range = sheet.getRange(r, 1, 1, sheet.getLastColumn());
+        if (transferReserveBlank(range.getValues()[0], range.getFormulas()[0], range.getNotes()[0])) sheet.deleteRow(r);
+      }
     }
-    SpreadsheetApp.flush();
-  } finally {
-    lock.releaseLock();
   }
+  SpreadsheetApp.flush();
+  console.log(JSON.stringify(transferReservePlan(sheet).map(b => ({sender:b.sender, blank:b.blank.length, protectedRows:b.protectedRows.length})), null, 2));
 }
