@@ -35,8 +35,8 @@ function transferCloseSnapshotGrid(sheet) {
   return v.map((row,r)=>row.map((value,c)=>({v:value,f:f[r][c],n:n[r][c]})));
 }
 // Pure planner: accepts a full grid including reserved rows and all columns.
-// A partially occupied row is preserved; only confirmed, exactly matched pairs
-// are cleared. Unknowns, mismatched dates, duplicate IDs and missing completed
+// A partially occupied row is preserved; all exactly matched pairs in the reporting period
+// are cleared. Unknowns, mismatched dates, duplicate IDs and missing eligible
 // items stop the entire operation before any write.
 function planTransferPeriodClose(grid, items, period, oldStart, sheetId) {
   const cols=Math.max(22,...grid.map(r=>r.length));
@@ -52,7 +52,7 @@ function planTransferPeriodClose(grid, items, period, oldStart, sheetId) {
   if(senders.length!==recipients.size || senders[0]!==2 || new Set(senders.map(r=>transferCloseAlias(rows[r][1].v))).size!==senders.length) throw Error('Некорректные блоки отправителей');
   const known=new Map(items.map(i=>[i.id,i]));
   if(known.size!==items.length) throw Error('Повтор ID в базе');
-  const eligible = i => transferCloseClosed(i.status) && i.sent_day<period.start &&
+  const eligible = i => i.status!=='draft' && i.sent_day>=oldStart && i.sent_day<period.start &&
     i.sender!=='Хэппи' && i.recipient!=='Хэппи';
   const expected = items.filter(eligible).map(i=>i.id).sort();
   const seen=new Set(), archived=[], requests=[], stats=[];
@@ -94,7 +94,7 @@ function planTransferPeriodClose(grid, items, period, oldStart, sheetId) {
            Number(String(a.v).replace(',','.'))!==Number(i.sent_quantity))
           throw Error('Таблица не совпадает с базой: строка '+(r+1));
         if(eligible(i)) {
-          const label=i.status==='completed'?'Принято':'Отменено';
+          const label=({completed:'Принято',cancelled:'Отменено',pending_receipt:'Ожидает приёмки',pending_sender:'Расхождение приёмки',disputed:'Расхождение приёмки'})[i.status];
           if(String(z.v).trim()!==label) throw Error('Не совпадает статус: строка '+(r+1));
         }
         linked.push({id,c,archive:eligible(i)});
@@ -115,7 +115,7 @@ function planTransferPeriodClose(grid, items, period, oldStart, sheetId) {
     stats.push({sender,start,end,blanks});
   }
   archived.sort();
-  if(JSON.stringify(expected)!==JSON.stringify(archived)) throw Error('Не все завершённые позиции есть в таблице: ожидается '+expected.length+', найдено '+archived.length);
+  if(JSON.stringify(expected)!==JSON.stringify(archived)) throw Error('Не все позиции периода есть в таблице: ожидается '+expected.length+', найдено '+archived.length);
   // Remove only verified empty interior rows; never delete sender anchors or
   // bottom-border rows. Changes run bottom-up so row coordinates remain valid.
   for(const block of [...stats].reverse()) {

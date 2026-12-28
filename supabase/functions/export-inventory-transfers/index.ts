@@ -127,7 +127,7 @@ Deno.serve(async (request) => {
   query.searchParams.set('select', batchColumns);
   query.searchParams.set('transfer.sent_at', 'not.is.null');
   query.searchParams.set('transfer.status', 'neq.draft');
-  query.searchParams.set('transfer.archived_at', 'is.null');
+  query.searchParams.set('transfer.archive_id', 'is.null');
   query.searchParams.set('order', 'id.asc');
   query.searchParams.set('limit', String(pageSize));
 
