@@ -10,9 +10,11 @@ function writeoffRolloverTitle(spec) {
   return 'Списания Бар '+names[month-1]+' '+year;
 }
 
-function buildWriteoffRolloverRequests(meta,grids,before,after,snapshotId) {
+function buildWriteoffRolloverRequests(meta,grids,before,after,snapshotId,reviewByTab) {
   if(typeof snapshotId!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(snapshotId))
     throw Error('Нет сохранённого снимка');
+  if(!reviewByTab||Object.values(reviewByTab).some(rows=>rows.length))
+    throw Error('Есть строки на ручной проверке. Архивирование не очистит их без решения администратора.');
   if(before.start===after.start && before.end===after.end) throw Error('Выберите другой период');
   const oldTotal=3+before.dates.length, total=3+after.dates.length;
   const requests=[];
