@@ -269,3 +269,17 @@ function testTransferCloseOnCopy() {
     console.log(JSON.stringify({ok:true,testUrl:test.getUrl(),archiveItems:plan.archiveItemIds.length,retained:plan.retained,reserve,productionChanged:false}));
   } finally {lock.releaseLock();}
 }
+
+// Smoke test after the server rollout. The close-request gate must still be off;
+// no job may be queued. No data are archived or changed.
+function verifyTransferCloseEndpoints() {
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(10000))throw Error('Синхронизация занята');
+  try {
+    const p=PropertiesService.getScriptProperties(), url=p.getProperty('TRANSFER_EXPORT_URL');
+    const items=transferExportRequest(url,p.getProperty('TRANSFER_SHEETS_TOKEN'));
+    const queue=transferCloseAction(url,p.getProperty('TRANSFER_SHEETS_RECEIPT_TOKEN'),'claim-close',{});
+    if(queue.id)throw Error('В очереди уже есть запрос; тест прекращён');
+    console.log(JSON.stringify({ok:true,activeItems:items.length,queueEmpty:true,productionChanged:false}));
+  }finally{lock.releaseLock();}
+}

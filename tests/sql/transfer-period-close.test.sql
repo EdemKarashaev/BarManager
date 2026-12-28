@@ -21,7 +21,7 @@ grant select,insert,update on public.inventory_transfers,public.inventory_transf
 \ir ../../supabase/migrations/20261228094115_transfer_sheet_refresh.sql
 \ir ../../supabase/migrations/20261228095738_transfer_summary_archive.sql
 \ir ../../supabase/migrations/20261228141508_transfer_download_snapshots_server.sql
-\ir ../../supabase/migrations/20261228150000_transfer_close_period_request.sql
+\ir ../../supabase/migrations/20261228204405_transfer_close_period_request.sql
 
 insert into auth.users values ('11111111-2222-3333-4444-555555555555');
 insert into public.order_locations values
