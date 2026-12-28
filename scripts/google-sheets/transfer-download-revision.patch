@@ -1,0 +1,66 @@
+--- Code.gs (deployed v2)
++++ Code.gs (deployed v3)
+@@ -907,7 +907,7 @@
+       return respond({ ok: false, error: 'Unauthorized' });
+     }
+ 
+-    if (body.action !== 'download-xlsx') {
++    if (!['download-xlsx', 'sheet-revision'].includes(body.action)) {
+       return respond({ ok: false, error: 'Unknown action' });
+     }
+ 
+@@ -920,10 +920,12 @@
+       });
+     }
+ 
+-    return respond({
+-      ok: true,
+-      ...buildTransferDownloadPayload()
+-    });
++    const before = transferMatrixRevision();
++    if (body.action === 'sheet-revision') return respond({ok:true, sheet_revision:before});
++    const payload = buildTransferDownloadPayload();
++    const after = transferMatrixRevision();
++    if (before !== after) return respond({ok:false, error:'Таблица изменилась во время скачивания. Повторите.'});
++    return respond({ok:true, ...payload, sheet_revision:after});
+ 
+   } catch (error) {
+     console.error(String(error));
+@@ -937,3 +939,37 @@
+     if (locked) lock.releaseLock();
+   }
+ }
++// Content fingerprint for a downloaded matrix. Read-only; no rows are changed.
++function transferMatrixRevision() {
++  const book = SpreadsheetApp.openById(TRANSFER_SPREADSHEET_ID);
++  const sheet = book.getSheets().find(s => s.getSheetId() === 72009819);
++  if (!sheet) throw new Error('Вкладка перемещений не найдена');
++  const senderMerges = sheet.getRange(3, 2, sheet.getMaxRows() - 2, 1).getMergedRanges();
++  const lastRow = Math.max(3, sheet.getLastRow(), ...senderMerges.map(r => r.getLastRow()));
++  const lastCol = Math.max(22, sheet.getLastColumn());
++  const range = sheet.getRange(1, 1, lastRow, lastCol);
++  const state = {
++    values: range.getValues(),
++    formulas: range.getFormulas(),
++    notes: range.getNotes(),
++    backgrounds: range.getBackgrounds(),
++    formats: range.getNumberFormats(),
++    merges: range.getMergedRanges().map(r => r.getA1Notation()).sort(),
++    size: [sheet.getMaxRows(), sheet.getMaxColumns(), lastRow, lastCol],
++    period: readTransferActivePeriod()
++  };
++  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
++    JSON.stringify(state), Utilities.Charset.UTF_8)
++    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
++}
++function testTransferMatrixRevision() {
++  const lock = LockService.getScriptLock();
++  if (!lock.tryLock(10000)) throw new Error('Синхронизация занята');
++  try {
++    const before = transferMatrixRevision();
++    const payload = buildTransferDownloadPayload();
++    const after = transferMatrixRevision();
++    if (before !== after) throw new Error('Таблица изменилась во время экспорта');
++    console.log(JSON.stringify({ok:true,sheet_revision:after,bytes:payload.bytes,productionChanged:false}));
++  } finally { lock.releaseLock(); }
++}

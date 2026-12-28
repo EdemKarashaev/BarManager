@@ -296,7 +296,8 @@ export default function TransfersScreen() {
       </Pressable>
       {summaryOpen && (
         <TransferSummary
-          matrixLocations={isAdmin ? locations : undefined}
+          matrixLocations={isAdmin || canEditTransfers ? locations : undefined}
+          canDownload={isAdmin}
           onClose={() => setSummaryOpen(false)}
         />
       )}
