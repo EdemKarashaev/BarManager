@@ -41,21 +41,44 @@ function numberOf(v) {
   if(typeof v!=='string' || !/^\d+([,.]\d+)?$/.test(v.trim())) return null;
   return Number(v.trim().replace(',','.'));
 }
-function plan(tab, grid, db, spec) {
+// These named rows were found with December-template residue in future
+// January cells. The administrator explicitly asked to keep them for review.
+const INITIAL_REVIEW_ROWS={
+  'Фьюче':['СИРОП В АССОРТИМЕНТЕ','КОФЕ ДРИП  ШТ.'],
+  'Площадь':['Мандарин','СИРОП В АССОРТИМЕНТЕ'],
+};
+function reviewRows(tab,grid,db,spec,props,apply) {
+  const prop='writeoff_review_'+TABS[tab];
+  const saved=props.getProperty(prop);
+  const review=new Set(saved===null ? (INITIAL_REVIEW_ROWS[tab]||[]).map(normalized) : JSON.parse(saved));
+  for(let row=2;row<grid.length;row++) {
+    const name=normalized(grid[row]?.[0]);
+    if(name && grid[row].slice(db.through+3,spec.dates.length+3).some(v=>v!=null&&String(v).trim()!==''))
+      review.add(name);
+  }
+  if(apply) {
+    const value=JSON.stringify([...review].sort());
+    if(value.length>8000) throw Error('Слишком много строк на ручной проверке');
+    if(saved!==value) props.setProperty(prop,value);
+  }
+  return review;
+}
+function plan(tab, grid, db, spec, blocked=new Set()) {
   const count=spec.dates.length, totalCol=3+count;
   if (!Object.prototype.hasOwnProperty.call(TABS,tab) ||
       !spec.dates.every((date,i)=>Number(grid[1]?.[i+3])===Number(date.slice(-2))) ||
       String(grid[1]?.[totalCol]||'').trim()!=='Итого:')
     throw Error('Проверьте лист и даты');
-  // A manually shifted template may retain quantities or totals in future
-  // columns. Never let them age into valid import dates unnoticed.
-  for(let row=2;row<grid.length;row++) for(let i=db.through;i<count;i++) {
-    const value=grid[row]?.[i+3];
-    if(value!=null && String(value).trim()!=='')
-      throw Error('Найдены данные в будущей дате '+spec.dates[i]+', строка '+(row+1)+'. Проверьте старый шаблон.');
+  // Quarantine future values immediately, even in a read-only preview.
+  // The recurring worker persists these names so that a future quantity can
+  // never turn into an automatic import merely because the day has arrived.
+  const frozen=new Set(blocked);
+  for(let row=2;row<grid.length;row++) {
+    const name=normalized(grid[row]?.[0]);
+    if(name && grid[row].slice(db.through+3,totalCol).some(v=>v!=null&&String(v).trim()!=='')) frozen.add(name);
   }
   const names = new Map(), keys = new Map();
-  const issues=[], imports=[], writes=[], validations=[];
+  const issues=[...frozen].map(name=>'Ручная проверка: '+name), imports=[], writes=[], validations=[];
   function index(map,label,id) {
     const n=normalized(label);
     if(n) map.set(n,map.has(n)?null:id);
@@ -73,6 +96,7 @@ function plan(tab, grid, db, spec) {
       row=names.get(oldName);
       keys.set(oldName,k);
     }
+    if(frozen.has(n) || (row!==undefined && frozen.has(normalized(grid[row]?.[0])))) continue;
     if(!n || keys.get(n)!==k || row===null || row<2) {issues.push('Неоднозначная строка '+r.name); continue;}
     if(row===undefined) {
       if(!Object.values(db.days).some(a=>a.values[k]!=null)) continue;
@@ -84,6 +108,7 @@ function plan(tab, grid, db, spec) {
   }
   grid.forEach((row,i)=>{
     // Correct only the exact January-only template totals we observed in this period.
+    if(frozen.has(normalized(row[0]))) return;
     if(count===35 && spec.dates[0]==='2026-12-28' && row[totalCol]==='=SUM(H'+(i+1)+':AL'+(i+1)+')')
       writes.push({row:i,col:totalCol,value:'=SUM(D'+(i+1)+':AL'+(i+1)+')'});
     if(i>1 && !keys.has(normalized(row[0])) && row.slice(3,3+db.through).some(c=>c!=='' && c!=null))
@@ -227,11 +252,12 @@ function runExchange(apply) {
           throw Error('Лист заменён');
         const grid=readGrid(tab,spec);
         let db=periodExchange(tab,[],spec,today);
-        let result=plan(tab,grid,db,spec);
+        const blocked=reviewRows(tab,grid,db,spec,props,apply);
+        let result=plan(tab,grid,db,spec,blocked);
         if(apply && result.imports.length) {
           if(JSON.stringify(readGrid(tab,spec))!==JSON.stringify(grid)) throw Error('Таблица изменилась');
           db=periodExchange(tab,result.imports,spec,today);
-          result=plan(tab,grid,db,spec);
+          result=plan(tab,grid,db,spec,blocked);
           if(result.imports.length) throw Error('Не все позиции приняты');
         }
         if(apply) applyPlan(tab,grid,result,db.through,spec);
@@ -422,3 +448,4 @@ function monthlySheet(meta,month,apply) {
   }
   throw Error('Повторите синхронизацию');
 }
+
