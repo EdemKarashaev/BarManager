@@ -46,6 +46,22 @@ test('only dates through today are writable, template totals include December',(
   assert.ok(requests.some(r=>r.updateCells?.rows[0].values[0].userEnteredValue?.formulaValue==='=SUM(D3:AL3)'));
   assert.ok(requests.some(r=>r.setDataValidation?.range.startColumnIndex===4&&r.setDataValidation.range.endColumnIndex===38));
   row[4]=3;
-  assert.throws(()=>ctx.plan('Озерки',[[],header,row],db,spec),/будущей дате/);
+  const frozen=ctx.plan('Озерки',[[],header,row],db,spec);
+  assert.equal(frozen.imports.length,0);
+  assert.equal(frozen.writes.length,0);
+  assert.ok(frozen.issues.some(v=>v.includes('Ручная проверка')));
   assert.throws(()=>ctx.plan('Озерки',[[],['Пиво','','',1],row],db,spec));
+});
+
+test('review rows stay excluded after future day arrives',()=>{
+ const props={v:null,getProperty(){return this.v},setProperty(_,v){this.v=v}};
+ const header=['Пиво','','',...spec.dates.map(d=>Number(d.slice(-2))),'Итого:'];
+ const row=Array(39).fill(''); row[0]='Мандарин'; row[10]=0.05;
+ const db={rules:{a:{name:'Мандарин',limit:5,daily:true}},days:{},removed:{},through:1};
+ const grid=[[],header,row];
+ const blocked=ctx.reviewRows('Площадь',grid,db,spec,props,true);
+ assert.ok(blocked.has('мандарин'));
+ db.through=35;
+ const stillBlocked=ctx.reviewRows('Площадь',grid,db,spec,props,true);
+ assert.equal(ctx.plan('Площадь',grid,db,spec,stillBlocked).imports.length,0);
 });
