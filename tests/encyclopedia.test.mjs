@@ -115,6 +115,16 @@ test('cocktail histories and Negroni have individual bundled canonical JPEGs', (
     ['history-aperol', 'classic-aperol-spritz'],
     ['history-paloma', 'classic-paloma'],
     ['negroni', 'classic-negroni'],
+    ['history-margarita', 'classic-margarita'],
+    ['history-daiquiri', 'classic-daiquiri'],
+    ['history-moscow-mule', 'classic-moscow-mule'],
+    ['history-white-russian', 'classic-white-russian'],
+    ['history-el-presidente', 'classic-el-presidente'],
+    ['history-gin-basil-smash', 'classic-gin-basil-smash'],
+    ['history-cuba-libre', 'classic-cuba-libre'],
+    ['history-bloody-mary', 'classic-bloody-mary'],
+    ['history-sangria', 'classic-sangria'],
+    ['history-campari-spritz', 'classic-campari-spritz'],
   ];
   const photos = readFileSync(new URL('../src/components/encyclopedia-lesson-visual.tsx', import.meta.url), 'utf8');
   const hashes = new Set();
@@ -135,4 +145,36 @@ test('cocktail histories and Negroni have individual bundled canonical JPEGs', (
   }
   assert.match(articles.find(item => item.id === 'history-paloma').visual.caption, /прототип/);
   assert.match(articles.find(item => item.id === 'history-singapore').visual.caption, /прототип/);
+});
+
+test('ten new histories preserve Base level, exact TTK references, and archived access rules', () => {
+  const cases = [
+    ['history-margarita', 'Арбузная маргарита', true],
+    ['history-daiquiri', 'Дынный дайкири', true],
+    ['history-moscow-mule', 'Московский мул', true],
+    ['history-white-russian', 'Белый Русский', true],
+    ['history-el-presidente', 'Эль президенте', true],
+    ['history-gin-basil-smash', 'Джин Бейзил Смэш', true],
+    ['history-cuba-libre', 'Ром-кола', false],
+    ['history-bloody-mary', 'КЕТЧАП мэри BBQ', false],
+    ['history-sangria', 'Сангрия', true],
+    ['history-campari-spritz', 'Кампари Спритц', false],
+  ];
+  assert.equal(articles.length, 51);
+  assert.equal(articles.filter(a => a.id.startsWith('history-')).length, 16);
+  for (const [id, name, archived] of cases) {
+    const lesson = articles.find(a => a.id === id);
+    assert.ok(lesson, id);
+    assert.equal(lesson.level, 'Base');
+    assert.equal(lesson.category, 'cocktails');
+    assert.ok(searchArticles(name, 'cocktails', 'Base').includes(lesson));
+    const ref = lesson.recipes.find(r => r.title === name);
+    assert.ok(ref);
+    const row = { id: 1, name, status: 'active', admin_only: archived, archived_at: archived ? '2026-11-26' : null };
+    assert.deepEqual(linkedRecipes(ref, [row]), archived ? [] : [row], id);
+  }
+  const sangria = articles.find(a => a.id === 'history-sangria');
+  assert.equal(sangria.visual.detail.image, 'classic-sangria-pitcher');
+  const bytes = readFileSync(new URL('../assets/encyclopedia/lessons/classic-sangria-pitcher.jpg', import.meta.url));
+  assert.deepEqual([...bytes.subarray(0, 3)], [255, 216, 255]);
 });

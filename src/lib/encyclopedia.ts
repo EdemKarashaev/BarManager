@@ -4,6 +4,7 @@ import { libraryLessons } from './encyclopedia-library-lessons.ts';
 import { restaurantLessons } from './encyclopedia-restaurant-lessons.ts';
 import { preparationLessons } from './encyclopedia-preparation-lessons.ts';
 import { wineIceLessons } from './encyclopedia-wine-ice-lessons.ts';
+import { newCocktailHistories } from './encyclopedia-cocktail-history.ts';
 import { decorateLesson } from './encyclopedia-visuals.ts';
 
 export const categories = [
@@ -28,7 +29,7 @@ const books = {
   coffee: { title: 'The World Atlas of Coffee', author: 'James Hoffmann' },
 } satisfies Record<string, Book>;
 export type RecipeReference = { title: string; aliases?: readonly string[]; application: string };
-export type LessonImage = 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine' | 'measure' | 'citrus' | 'cordial' | 'glass' | 'hot' | 'station' | 'gin' | 'negroni' | 'fermentation' | 'guest' | 'espresso' | 'strain' | 'milk-foam' | 'syrup' | 'puree' | 'cold-coffee' | 'prep' | 'matcha' | 'wine-grapes' | 'wine-pairing' | 'wine-service' | 'ice-station' | 'ice-lab' | 'sparkling' | 'classic-mai-tai' | 'classic-mojito' | 'classic-pina-colada' | 'classic-singapore-sling' | 'classic-aperol-spritz' | 'classic-paloma' | 'classic-negroni';
+export type LessonImage = 'shake' | 'ice' | 'garden' | 'aperitif' | 'infusion' | 'milk' | 'coffee' | 'wine' | 'measure' | 'citrus' | 'cordial' | 'glass' | 'hot' | 'station' | 'gin' | 'negroni' | 'fermentation' | 'guest' | 'espresso' | 'strain' | 'milk-foam' | 'syrup' | 'puree' | 'cold-coffee' | 'prep' | 'matcha' | 'wine-grapes' | 'wine-pairing' | 'wine-service' | 'ice-station' | 'ice-lab' | 'sparkling' | 'classic-mai-tai' | 'classic-mojito' | 'classic-pina-colada' | 'classic-singapore-sling' | 'classic-aperol-spritz' | 'classic-paloma' | 'classic-negroni' | 'classic-margarita' | 'classic-daiquiri' | 'classic-moscow-mule' | 'classic-white-russian' | 'classic-el-presidente' | 'classic-gin-basil-smash' | 'classic-cuba-libre' | 'classic-bloody-mary' | 'classic-sangria' | 'classic-campari-spritz' | 'classic-sangria-pitcher';
 export type LessonVisual = {
   image: LessonImage; caption: string;
   detail?: { image: LessonImage; caption: string };
@@ -681,7 +682,7 @@ const cocktailHistory: readonly Article[] = [
   }
 ];
 export const articles: readonly Article[] = [
-  ...cocktailHistory,
+  ...cocktailHistory, ...newCocktailHistories,
   ...revised, ...techniqueArticles, ...libraryLessons.filter(article => !originalIds.has(article.id)), ...restaurantLessons, ...preparationLessons, ...wineIceLessons,
 ].map(article => {
   const sections = [...article.sections, ...(article.visual ? [] : articleDetails[article.id] ?? [])];

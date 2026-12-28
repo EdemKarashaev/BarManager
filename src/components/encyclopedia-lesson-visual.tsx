@@ -43,6 +43,17 @@ const photos = {
   'classic-aperol-spritz': require('../../assets/encyclopedia/lessons/classic-aperol-spritz.jpg'),
   'classic-paloma': require('../../assets/encyclopedia/lessons/classic-paloma.jpg'),
   'classic-negroni': require('../../assets/encyclopedia/lessons/classic-negroni.jpg'),
+  'classic-margarita': require('../../assets/encyclopedia/lessons/classic-margarita.jpg'),
+  'classic-daiquiri': require('../../assets/encyclopedia/lessons/classic-daiquiri.jpg'),
+  'classic-moscow-mule': require('../../assets/encyclopedia/lessons/classic-moscow-mule.jpg'),
+  'classic-white-russian': require('../../assets/encyclopedia/lessons/classic-white-russian.jpg'),
+  'classic-el-presidente': require('../../assets/encyclopedia/lessons/classic-el-presidente.jpg'),
+  'classic-gin-basil-smash': require('../../assets/encyclopedia/lessons/classic-gin-basil-smash.jpg'),
+  'classic-cuba-libre': require('../../assets/encyclopedia/lessons/classic-cuba-libre.jpg'),
+  'classic-bloody-mary': require('../../assets/encyclopedia/lessons/classic-bloody-mary.jpg'),
+  'classic-sangria-pitcher': require('../../assets/encyclopedia/lessons/classic-sangria-pitcher.jpg'),
+  'classic-sangria': require('../../assets/encyclopedia/lessons/classic-sangria.jpg'),
+  'classic-campari-spritz': require('../../assets/encyclopedia/lessons/classic-campari-spritz.jpg'),
 } as const;
 type Visual = NonNullable<Article['visual']>;
 const palette = [
