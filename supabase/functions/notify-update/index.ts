@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
         !validId.test(updateId) ||
         !runtimeVersion ||
         runtimeVersion.length > 128 ||
-        channel !== "preview"
+        !["preview", "production"].includes(channel)
       ) {
         return json({
           error: "Invalid release parameters",

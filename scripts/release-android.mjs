@@ -13,8 +13,8 @@ import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const CHANNEL = 'preview';
-const ENVIRONMENT = 'preview';
+const CHANNEL = process.env.RELEASE_CHANNEL || 'production';
+const ENVIRONMENT = CHANNEL;
 const VERSION_PATH = 'src/config/release.json';
 const PENDING_PATH = '.release-android/pending.json';
 
@@ -342,7 +342,7 @@ async function main() {
     console.log('\n[3/5] Публикация Android OTA');
 
     console.log(
-      'OTA станет доступно всем совместимым устройствам preview.'
+      'OTA станет доступно всем совместимым устройствам выбранного канала.'
     );
 
     const confirmation = await rl.question(
