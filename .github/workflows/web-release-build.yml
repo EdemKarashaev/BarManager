@@ -1,0 +1,36 @@
+name: Bar Manager web release build
+on:
+  push:
+    branches:
+      - 'release/1.2.26-transfers'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:web
+      - name: Confirm transfer feature in built web app
+        run: |
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const dir='dist/_expo/static/js/web';
+          const found=fs.readdirSync(dir).filter(x=>x.endsWith('.js')).some(x=>fs.readFileSync(path.join(dir,x),'utf8').includes('close-period'));
+          if(!found || !fs.existsSync('dist/index.html') || !fs.existsSync('dist/version.json'))throw new Error('Missing built transfer-period feature');
+          console.log('Transfer-period feature verified in web bundle');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarManager-Web-1.2.26
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
