@@ -41,10 +41,19 @@ function numberOf(v) {
   if(typeof v!=='string' || !/^\d+([,.]\d+)?$/.test(v.trim())) return null;
   return Number(v.trim().replace(',','.'));
 }
-function plan(tab, grid, db) {
+function plan(tab, grid, db, spec) {
+  const count=spec.dates.length, totalCol=3+count;
   if (!Object.prototype.hasOwnProperty.call(TABS,tab) ||
-      !Array.from({length:31},(_,i)=>Number(grid[1][i+3])===i+1).every(Boolean))
+      !spec.dates.every((date,i)=>Number(grid[1]?.[i+3])===Number(date.slice(-2))) ||
+      String(grid[1]?.[totalCol]||'').trim()!=='Итого:')
     throw Error('Проверьте лист и даты');
+  // A manually shifted template may retain quantities or totals in future
+  // columns. Never let them age into valid import dates unnoticed.
+  for(let row=2;row<grid.length;row++) for(let i=db.through;i<count;i++) {
+    const value=grid[row]?.[i+3];
+    if(value!=null && String(value).trim()!=='')
+      throw Error('Найдены данные в будущей дате '+spec.dates[i]+', строка '+(row+1)+'. Проверьте старый шаблон.');
+  }
   const names = new Map(), keys = new Map();
   const issues=[], imports=[], writes=[], validations=[];
   function index(map,label,id) {
@@ -54,7 +63,7 @@ function plan(tab, grid, db) {
   grid.forEach((row,i)=>index(names,row[0],i));
   Object.keys(db.rules).forEach(k=>index(keys,db.rules[k].name,k));
   let next=grid.length;
-  while(next>2 && !grid[next-1].slice(0,34).some(v=>v!=='' && v!=null)) next--;
+  while(next>2 && !grid[next-1].slice(0,totalCol).some(v=>v!=='' && v!=null)) next--;
   for (const [k,r] of Object.entries(db.rules)) {
     const n=normalized(r.name);
     let row=names.get(n);
@@ -69,11 +78,14 @@ function plan(tab, grid, db) {
       if(!Object.values(db.days).some(a=>a.values[k]!=null)) continue;
       row=next++;
       writes.push({row,col:0,value:r.name});
-      if(!grid[row]?.[34]) writes.push({row,col:34,value:'=SUM(D'+(row+1)+':AH'+(row+1)+')'});
+      if(!grid[row]?.[totalCol]) writes.push({row,col:totalCol,value:'=SUM(D'+(row+1)+':'+columnLetter(totalCol)+(row+1)+')'});
     }
     reconcile(grid,db,row,k,r,{imports,writes,validations,issues});
   }
   grid.forEach((row,i)=>{
+    // Correct only the exact January-only template totals we observed in this period.
+    if(count===35 && spec.dates[0]==='2026-12-28' && row[totalCol]==='=SUM(H'+(i+1)+':AL'+(i+1)+')')
+      writes.push({row:i,col:totalCol,value:'=SUM(D'+(i+1)+':AL'+(i+1)+')'});
     if(i>1 && !keys.has(normalized(row[0])) && row.slice(3,3+db.through).some(c=>c!=='' && c!=null))
       issues.push('Нет точного совпадения в приложении, строка '+(i+1));
   });
@@ -106,31 +118,37 @@ function reconcile(grid,db,row,k,r,{imports,writes,validations,issues}) {
       }
     }
 }
-function readGrid(tab) {
-  const rows=Sheets.Spreadsheets.Values.get(BOOK,"'"+tab+"'!A1:AI",{valueRenderOption:'FORMULA'}).values || [];
-  if(rows.length<3 || rows.length>800) throw Error('Неожиданный размер листа');
+function columnLetter(oneBased) {
+  let label='';
+  for(let n=oneBased;n>0;n=Math.floor((n-1)/26)) label=String.fromCharCode(65+(n-1)%26)+label;
+  return label;
+}
+function readGrid(tab,spec) {
+  const rows=Sheets.Spreadsheets.Values.get(BOOK,"'"+tab+"'!A1:"+columnLetter(4+spec.dates.length),{valueRenderOption:'FORMULA'}).values || [];
+  if(rows.length<3 || rows.length>1500) throw Error('Неожиданный размер листа');
   return rows;
 }
-function applyPlan(tab, before, result, through) {
+function applyPlan(tab, before, result, through, spec) {
   const sheetId=TABS[tab];
   const store=PropertiesService.getScriptProperties(), prop='limits_'+sheetId;
-  const stamp=JSON.stringify([through,result.validations]);
+  const stamp=Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([spec.dates[0],spec.dates.at(-1),through,result.validations])));
   const refresh=store.getProperty(prop)!==stamp;
-  const requests=cellChanges(sheetId,result,through,refresh,31);
+  const requests=cellChanges(sheetId,result,through,refresh,spec.dates.length,3+spec.dates.length);
   if(!requests.length) return;
-  if(JSON.stringify(readGrid(tab))!==JSON.stringify(before)) throw Error('Лист изменился, повтор через 5 минут');
+  if(JSON.stringify(readGrid(tab,spec))!==JSON.stringify(before)) throw Error('Лист изменился, повтор через 5 минут');
   Sheets.Spreadsheets.batchUpdate({requests},BOOK);
   if(refresh) store.setProperty(prop,stamp);
 }
-function cellChanges(sheetId,result,through,refresh,count) {
+function cellChanges(sheetId,result,through,refresh,count,totalCol=34) {
   const requests=[];
   const area=(row,col,end)=>({sheetId,startRowIndex:row,endRowIndex:row+1,startColumnIndex:col,endColumnIndex:end});
   const touched=new Set();
   for(const {row,col,value} of result.writes) {
     const range=area(row,col,col+1);
     touched.add(row);
-    if(col && col<34) requests.push({setDataValidation:{range}});
-    const cell=value===null?{}:{userEnteredValue:col===34?{formulaValue:value}:col?{numberValue:value}:{stringValue:value}};
+    if(col && col<totalCol) requests.push({setDataValidation:{range}});
+    const cell=value===null?{}:{userEnteredValue:col===totalCol?{formulaValue:value}:col?{numberValue:value}:{stringValue:value}};
     requests.push({updateCells:{range,rows:[{values:[cell]}],fields:'userEnteredValue'}});
   }
   for(const {row,limit,daily} of result.validations) {
@@ -145,6 +163,48 @@ function cellChanges(sheetId,result,through,refresh,count) {
   }
   return requests;
 }
+// The active operational period is separate from the calendar month. The future
+// archive/rollover operation will update these properties after taking a snapshot.
+function activeWriteoffPeriod(start,end) {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||
+    start<'2026-12-01'||start>end) throw Error('Некорректный период списаний');
+  const first=new Date(start+'T00:00:00Z'), last=new Date(end+'T00:00:00Z');
+  if(!Number.isFinite(first.getTime())||!Number.isFinite(last.getTime())||
+    first.toISOString().slice(0,10)!==start||last.toISOString().slice(0,10)!==end)
+    throw Error('Некорректная дата');
+  const dates=[];
+  for(let n=first.getTime();n<=last.getTime();n+=86400000) {
+    dates.push(new Date(n).toISOString().slice(0,10));
+    if(dates.length>62) throw Error('Период больше 62 дней');
+  }
+  return {dates,start,end};
+}
+function activeWriteoffSpec(props) {
+  const start=props.getProperty('WRITEOFF_PERIOD_START')||'2026-12-28';
+  const end=props.getProperty('WRITEOFF_PERIOD_END')||'2027-01-31';
+  return activeWriteoffPeriod(start,end);
+}
+function periodExchange(tab,rows,spec,today,call=exchange) {
+  const months=[...new Set(spec.dates.map(date=>date.slice(0,7)))];
+  const replies={};
+  for(const month of months) {
+    const incoming=rows.filter(row=>spec.dates[row.day_no-1]?.slice(0,7)===month)
+      .map(row=>({...row,day_no:Number(spec.dates[row.day_no-1].slice(-2))}));
+    replies[month]=call(tab,incoming,month==='2026-12'?undefined:month);
+  }
+  const last=replies[months.at(-1)];
+  const db={rules:last.rules,days:{},removed:{},through:0,imported:0};
+  for(const reply of Object.values(replies)) db.imported+=reply.imported||0;
+  for(let i=0;i<spec.dates.length;i++) {
+    const date=spec.dates[i], month=date.slice(0,7), day=Number(date.slice(-2)), reply=replies[month];
+    if(date>today) break;
+    if(day>reply.through) throw Error('Смена даты, повторите синхронизацию');
+    db.through++;
+    if(reply.days[day]) db.days[i+1]=reply.days[day];
+    for(const k of Object.keys(last.rules)) if(reply.removed[day+':'+k]) db.removed[(i+1)+':'+k]=true;
+  }
+  return db;
+}
 function runExchange(apply) {
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(1000)) return;
@@ -158,20 +218,23 @@ function runExchange(apply) {
     const props=PropertiesService.getScriptProperties();
     const previous=shiftMonth(current,-1);
     const catchup=props.getProperty('lastCatchup')!==now;
-    if(current==='2026-12' || (previous==='2026-12' && catchup)) for(const tab of Object.keys(TABS)) {
+    const spec=activeWriteoffSpec(props), today=now.slice(0,10);
+    // Keep the last closed period readable but do not import after the next
+    // calendar month; a new period is selected by the administrator.
+    if(today>=spec.start && today<=shiftMonth(spec.end.slice(0,7),1)+'-01') for(const tab of Object.keys(TABS)) {
       try {
         if(!meta.sheets.some(s=>s.properties.title===tab && s.properties.sheetId===TABS[tab]))
           throw Error('Лист заменён');
-        const grid=readGrid(tab);
-        let db=exchange(tab,[]);
-        let result=plan(tab,grid,db);
+        const grid=readGrid(tab,spec);
+        let db=periodExchange(tab,[],spec,today);
+        let result=plan(tab,grid,db,spec);
         if(apply && result.imports.length) {
-          if(JSON.stringify(readGrid(tab))!==JSON.stringify(grid)) throw Error('Таблица изменилась');
-          db=exchange(tab,result.imports);
-          result=plan(tab,grid,db);
+          if(JSON.stringify(readGrid(tab,spec))!==JSON.stringify(grid)) throw Error('Таблица изменилась');
+          db=periodExchange(tab,result.imports,spec,today);
+          result=plan(tab,grid,db,spec);
           if(result.imports.length) throw Error('Не все позиции приняты');
         }
-        if(apply) applyPlan(tab,grid,result,db.through);
+        if(apply) applyPlan(tab,grid,result,db.through,spec);
         console.log(JSON.stringify({tab,apply,imports:apply?db.imported:result.imports.length,
           changes:result.writes.length,issues:result.issues}));
       } catch(e) {
