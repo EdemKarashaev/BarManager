@@ -4,6 +4,9 @@ on:
     branches:
       - 'release/1.2.26-transfers'
   workflow_dispatch:
+concurrency:
+  group: web-release-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -17,6 +20,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
+      - name: Validate Apps Script source
+        run: |
+          node --check < scripts/google-sheets/inventory-transfers.gs
+          node --check < scripts/google-sheets/transfer-row-reserve.gs
+          node --check < scripts/google-sheets/transfer-period-close.gs
       - run: npm run build:web
       - name: Confirm transfer feature in built web app
         run: |
