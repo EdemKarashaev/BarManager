@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { exportAllWriteoffs } from '@/lib/writeoff-excel';
 import {
@@ -54,6 +54,20 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
     }
   }
 
+  async function downloadSheet() {
+    setExporting(true);
+    setError('');
+    try {
+      // Google enforces workbook access and exports all tabs with their formatting.
+      await Linking.openURL('https://docs.google.com/spreadsheets/d/1XpEMWM_ic2eEruqCYpYloklPLsdsakChW6WQooe0lwY/export?format=xlsx');
+      onSaved();
+    } catch {
+      setError('Не удалось открыть Google Таблицы. Проверьте вход в аккаунт с доступом к списаниям.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function download() {
     setExporting(true);
     setError('');
@@ -69,12 +83,13 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <WriteoffButton title="Скачать списания (.xlsx)" primary disabled={exporting || !!toggling} onPress={() => void downloadSheet()} />
         <WriteoffButton title="‹ Месяц" onPress={() => onMonth(changeWriteoffMonth(month, -1))} />
         <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
           {new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))}
         </Text>
         <WriteoffButton title="Месяц ›" onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
-        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting || !!toggling} onPress={() => void download()} />
+        <WriteoffButton title="Отчёт за месяц из приложения" disabled={exporting || !!toggling} onPress={() => void download()} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
