@@ -459,7 +459,9 @@ function exportGrid(id,tab,count) {
   return Sheets.Spreadsheets.Values.get(id,"'"+tab+"'!A1:"+columnLetter(4+count),{valueRenderOption:'FORMULA'}).values||[];
 }
 function exportSlice(grid,offset,count) {
-  return grid.map(row=>Array.from({length:3+count},(_,i)=>row[i<3?i:i+offset]??''));
+  const result=grid.map(row=>Array.from({length:3+count},(_,i)=>row[i<3?i:i+offset]??''));
+  while(result.length && result[result.length-1].every(v=>v==='')) result.pop();
+  return result;
 }
 function exportHash(data) {
   return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(data)));
