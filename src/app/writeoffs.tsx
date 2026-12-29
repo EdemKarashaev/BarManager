@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WriteoffButton, WriteoffDialog, WriteoffText } from '@/components/writeoffs/controls';
 import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/daily';
@@ -22,7 +22,7 @@ export default function WriteoffsScreen() {
   const { location: requestedLocation, date: requestedDate } = useLocalSearchParams<{ location?: string; date?: string }>();
   const [locations, setLocations] = useState<WriteoffLocation[] | null>(null);
   const [locationId, setLocationId] = useState('');
-  const [showSettings, setShowSettings] = useState(true);
+  const [section, setSection] = useState<'settings' | 'locations' | 'archive'>('settings');
   const admin = !!staff?.isAdmin;
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -64,11 +64,12 @@ export default function WriteoffsScreen() {
         ) : locations === null ? <ActivityIndicator color={colors.accent} /> : <>
           {admin && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              <WriteoffButton title="Общие настройки" selected={showSettings} onPress={() => setShowSettings(true)} />
-              <WriteoffButton title="По ресторанам" selected={!showSettings} onPress={() => setShowSettings(false)} />
+              <WriteoffButton title="Общие настройки" selected={section === 'settings'} onPress={() => setSection('settings')} />
+              <WriteoffButton title="По ресторанам" selected={section === 'locations'} onPress={() => setSection('locations')} />
+              <WriteoffButton title="Архив" selected={section === 'archive'} onPress={() => setSection('archive')} />
             </View>
           )}
-          {admin && showSettings ? <WriteoffSettingsTable /> : !location ? (
+          {admin && section === 'archive' ? <WriteoffArchives /> : admin && section === 'settings' ? <WriteoffSettingsTable /> : !location ? (
             <WriteoffText muted>За вашей учётной записью ещё не закреплён ресторан.</WriteoffText>
           ) : <>
             {locations.length > 1 ? (
@@ -245,4 +246,38 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       )}
     </View>
   );
+}
+
+function WriteoffArchives() {
+  const [rows, setRows] = useState<{period_start: string; period_end: string; spreadsheet_id: string}[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setBusy(true);
+    setError('');
+    void supabase.from('bm_writeoff_archives').select('period_start,period_end,spreadsheet_id')
+      .order('period_end', {ascending: false}).then(({data, error}) => {
+        if (!active) return;
+        if (error) setError('Не удалось загрузить архив');
+        else setRows(data ?? []);
+        setBusy(false);
+      });
+    return () => { active = false; };
+  }, [retry]);
+  if (busy) return <ActivityIndicator />;
+  return <View style={{gap: 10, alignItems: 'flex-start'}}>
+    <WriteoffText muted>Закрытые периоды · Google Таблицы</WriteoffText>
+    {!!error && <WriteoffText alert>{error}</WriteoffText>}
+    {!!error && <WriteoffButton title="Повторить" onPress={() => setRetry(i => i + 1)} />}
+    {!error && !rows.length && <WriteoffText muted>Архив пока пуст</WriteoffText>}
+    {rows.map(row => {
+      const month = new Intl.DateTimeFormat('ru', {month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(row.period_end));
+      return <WriteoffButton key={row.period_start}
+        title={month[0].toUpperCase() + month.slice(1) + ' · ' + writeoffDateLabel(row.period_start) + ' – ' + writeoffDateLabel(row.period_end)}
+        onPress={() => { void Linking.openURL('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(row.spreadsheet_id) + '/edit')
+          .catch(() => setError('Не удалось открыть Google Таблицы')); }} />;
+    })}
+  </View>;
 }
