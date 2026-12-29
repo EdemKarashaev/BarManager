@@ -577,3 +577,15 @@ function processExport(spec,props){
     throw e;
   }
 }
+
+// Run once as the existing trigger owner. Never closes a period.
+function enableWriteoffExport() {
+  const props=PropertiesService.getScriptProperties();
+  const spec=activeWriteoffSpec(props);
+  const job=exportRPC('read');
+  if(!job || job.state) throw Error('Проверьте очередь выгрузок');
+  const grids=Object.fromEntries(Object.keys(TABS).map(t=>[t,exportGrid(BOOK,t,spec.dates.length)]));
+  const file=makeExport({first_day:spec.start,last_day:spec.start},grids,spec.dates.length,0,1);
+  props.setProperty('EXPORT_ENABLED','1');
+  console.log('Проверена выгрузка за один день: '+file);
+}
