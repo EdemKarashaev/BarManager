@@ -1,7 +1,5 @@
 import { compareSourceOrder } from "../lib/order-source-sort";
-import { Alert, Pressable } from "react-native";
 import { OrderCycleManager } from "@/components/order-cycle-manager";
-import type { OrderCycle } from "@/lib/orders-api";
 import { palettes, useAppTheme } from '@/providers/theme';
 import { OrderProductCreate } from "@/components/order-product-create";
 import { IikoPriceImport } from "@/components/iiko-price-import";
@@ -20,9 +18,10 @@ import {
   type Catalog,
   type Order,
   type OrderContext,
+  type OrderCycle,
 } from "@/lib/orders-api";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Alert, FlatList, Modal, Platform, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import {
   Choice,
@@ -282,6 +281,10 @@ export function OrdersAdmin({
   const [exporting, setExporting] = useState(false);
   const [productToDelete, setProductToDelete] = useState<Catalog["products"][number] | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  const [takeOrder, setTakeOrder] = useState<Order | null>(null);
+  const [takeError, setTakeError] = useState("");
+  const [reviewingOrderId, setReviewingOrderId] = useState<string | null>(null);
+  const reviewingRef = useRef(false);
 
   const [selectedCycle, setSelectedCycle] =
     useState<OrderCycle | null>(null);
@@ -342,14 +345,14 @@ export function OrdersAdmin({
   }, [week, cycleId, reload]);
   // Automatically refresh orders every 30 seconds.
   useEffect(() => {
-    if (tab !== "orders" || busy || exporting || loading) return;
+    if (tab !== "orders" || busy || exporting || loading || takeOrder) return;
 
     const timer = setInterval(() => {
       setReload(n => n + 1);
     }, 30000);
 
     return () => clearInterval(timer);
-  }, [tab, busy, exporting, loading, week, cycleId]);
+  }, [tab, busy, exporting, loading, week, cycleId, takeOrder]);
 
   const waitingForOrders = context.locations.filter(location =>
     !orders.some(order => order.location_id === location.id &&
@@ -673,11 +676,21 @@ export function OrdersAdmin({
     );
   }
 
-  async function approveOrder(order: Order) {
-    if (busy || !["submitted", "draft", "revision_requested"].includes(order.status)) return;
+  async function approveOrder(order: Order, force = false) {
+    const acceptedStatus = force
+      ? ["draft", "revision_requested"].includes(order.status)
+      : order.status === "submitted";
+    if (busy || loading || exporting || reviewingRef.current || !acceptedStatus) return;
+    if (force && !(order.items ?? []).some(item => Number(item.quantity) > 0)) {
+      setTakeError("Нельзя забрать пустой заказ.");
+      return;
+    }
+    reviewingRef.current = true;
+    setReviewingOrderId(order.id);
     setBusy(true);
     setError("");
     setMessage("");
+    setTakeError("");
     try {
       await ordersRpc("bm_orders_review", {
         p_order: order.id,
@@ -685,34 +698,62 @@ export function OrdersAdmin({
         p_action: "approved",
         p_comment: "",
       });
-      setMessage("Заказ подтверждён.");
+      setTakeOrder(null);
+      setMessage(force ? "Заказ принят администратором." : "Заказ подтверждён.");
+      setLoading(true);
       setReload((n) => n + 1);
     } catch (e) {
-      setError("Не удалось подтвердить заказ: " + orderError(e));
+      const problem = (force ? "Не удалось забрать заказ: " : "Не удалось подтвердить заказ: ") + orderError(e);
+      if (force) setTakeError(problem);
+      else setError(problem);
     } finally {
+      reviewingRef.current = false;
+      setReviewingOrderId(null);
       setBusy(false);
     }
   }
+
   function forceApproveOrder(order: Order) {
-    if (busy || loading) return;
+    if (busy || loading || exporting || reviewingRef.current ||
+        !["draft", "revision_requested"].includes(order.status)) return;
+    setTakeError("");
+    setTakeOrder(order);
+  }
 
-    const message =
-      "Бармен ещё не отправил заказ. Забрать заказ в текущем состоянии?";
+  function closeTakeOrder() {
+    if (reviewingRef.current) return;
+    const refresh = !!takeError;
+    setTakeOrder(null);
+    setTakeError("");
+    if (refresh) setReload(n => n + 1);
+  }
 
-    if (Platform.OS === "web") {
-      if (window.confirm(message)) {
-        void approveOrder(order);
-      }
-      return;
-    }
-
-    Alert.alert("Забрать заказ", message, [
-      { text: "Отмена", style: "cancel" },
-      {
-        text: "Забрать",
-        onPress: () => void approveOrder(order),
-      },
-    ]);
+  function renderTakeOrderDialog() {
+    const name = context.locations.find(l => l.id === takeOrder?.location_id)?.name;
+    const hasItems = (takeOrder?.items ?? []).some(item => Number(item.quantity) > 0);
+    return (
+      <Modal visible={takeOrder !== null} transparent animationType="fade" onRequestClose={closeTakeOrder}>
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20, backgroundColor: "rgba(0,0,0,0.65)" }}>
+          <View accessibilityViewIsModal style={[os.card, { width: "100%", maxWidth: 420 }]}>
+            <Text accessibilityRole="header" style={os.heading}>Забрать заказ{name ? " · " + name : ""}?</Text>
+            <Text style={os.text}>Заказ ещё не отправлен или возвращён на доработку. Принять его в текущем состоянии?</Text>
+            {!hasItems && <Text accessibilityRole="alert" style={os.error}>Нельзя забрать пустой заказ.</Text>}
+            {!!takeError && <Text accessibilityRole="alert" style={os.error}>{takeError}</Text>}
+            <View style={[os.row, { justifyContent: "flex-end" }]}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={closeTakeOrder} style={{ padding: 13 }}>
+                <Text style={os.text}>Отмена</Text>
+              </Pressable>
+              <OButton title={reviewingOrderId ? "Принимаем…" : takeError ? "Обновить список" : "Забрать заказ"}
+                disabled={busy || loading || exporting || !takeOrder || !hasItems}
+                onPress={() => {
+                  if (takeError) closeTakeOrder();
+                  else if (takeOrder) void approveOrder(takeOrder, true);
+                }} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+    );
   }
 
   async function returnOrderToBartender(order: Order) {
@@ -846,10 +887,112 @@ export function OrdersAdmin({
     }
   }
 
+  // Shared management section: always above the consolidated order on every platform.
+  function renderRestaurantManagement() {
+    return (
+      <View style={{ gap: 10 }}>
+        <View style={{ width: "100%", maxWidth: 560 }}>
+          <OrderCycleManager
+            key={checkRefresh}
+            selected={selectedCycle}
+            week={week}
+            disabled={loading || busy || exporting}
+            onSelect={(cycle) => {
+              if (loading || busy || exporting) return;
+
+              if (
+                cycle.status !== "open"
+              ) return;
+
+              setCheckFeedback("");
+              setSelectedCycle(cycle);
+            }}
+          />
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <Text style={os.heading}>Рестораны · {selectedCycle?.name ?? week}</Text>
+          {renderOrderCheckActions()}
+        </View>
+        {!loading && (
+          <View style={{ gap: 5 }}>
+            {context.locations.map((l) => {
+              const order = orders.find((o) => o.location_id === l.id);
+              const submitted = order?.status === "submitted";
+              const approved = order?.status === "approved";
+              return (
+                <View
+                  key={l.id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    paddingVertical: 7,
+                    paddingHorizontal: 10,
+                    borderWidth: 1,
+                    borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"),
+                    borderRadius: 7,
+                    backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 145 }}>
+                    <Text style={[os.text, { fontWeight: "600" }]}>{l.name}</Text>
+                    <Text style={[
+                      os.muted,
+                      order && getOrderStatusLabel(order) === "Возвращён на доработку"
+                        ? { color: "#E58A19", fontWeight: "600" }
+                        : order?.status === "submitted" || order?.status === "approved"
+                          ? { color: "#22A06B", fontWeight: "600" }
+                          : null
+                    ]}>
+                      {order ? getOrderStatusLabel(order) : "Заказ ещё не создан"}
+                    </Text>
+                    {order && getOrderStatusLabel(order) === "Возвращён на доработку" && (
+                      <Text style={[os.muted, { color: "#E58A19", fontSize: 12, marginTop: 4 }]}>
+                        {order.manager_comment || "Не набрана общая минимальная сумма поставщика."}
+                      </Text>
+                    )}
+                  </View>
+                  {submitted ? (
+                    <OButton
+                      title={reviewingOrderId === order.id ? "Подтверждаем…" : "Подтвердить заказ"}
+                      disabled={busy || loading || exporting}
+                      onPress={() => void approveOrder(order)}
+                    />
+                  ) : order && ["draft", "revision_requested"].includes(order.status) ? (
+                    <OButton
+                      title={reviewingOrderId === order.id ? "Принимаем…" : "Забрать заказ"}
+                      disabled={busy || loading || exporting}
+                      onPress={() => forceApproveOrder(order)}
+                    />
+                  ) : approved && order ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                      <Text style={[os.muted, { color: (bmMode === 'light' ? '#187747' : "#87c99b") }]}>✓ Подтверждён</Text>
+                      <OButton
+                        title="Отменить подтверждение"
+                        disabled={busy || loading || exporting}
+                        onPress={() => void returnOrderToBartender(order)}
+                      />
+                    </View>
+                  ) : (
+                    <Text style={os.muted}>Ожидает отправки</Text>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  }
+
   // Android: FlatList is the vertical scroll root, not a child of ScrollView.
   // Web/iOS and catalog management retain their original layout.
   if (isAndroid && tab === "orders") {
     return (
+      <>
+      {renderTakeOrderDialog()}
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={os.content}
@@ -879,6 +1022,7 @@ export function OrdersAdmin({
         </Text>
       )}
       {!!message && <Text style={os.success}>{message}</Text>}
+          {renderRestaurantManagement()}
           <Text style={os.title}>Сводный заказ</Text>
           <Text style={os.muted}>
             Сводка всех заказов, включая черновики. При включении галочки
@@ -981,100 +1125,11 @@ export function OrdersAdmin({
             Итог сводки с черновиками:{" "}
             {[...rows.values()].reduce((n, r) => n + r.amount, 0).toFixed(2)} ₽
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            
-            <OrderCycleManager
-              key={checkRefresh}
-              selected={selectedCycle}
-              week={week}
-              disabled={loading || busy || exporting}
-              onSelect={(cycle) => {
-                if (loading || busy || exporting) return;
 
-                if (
-                  cycle.status !== "open"
-                ) return;
-
-                setCheckFeedback("");
-                setSelectedCycle(cycle);
-              }}
-            />
-<Text style={os.heading}>Рестораны · {selectedCycle?.name ?? week}</Text>
-            {renderOrderCheckActions()}
-          </View>
-          {!loading && (
-            <View style={{ gap: 5 }}>
-              {context.locations.map((l) => {
-                const order = orders.find((o) => o.location_id === l.id);
-                const submitted = order?.status === "submitted";
-                const approved = order?.status === "approved";
-                return (
-                  <View
-                    key={l.id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      paddingVertical: 7,
-                      paddingHorizontal: 10,
-                      borderWidth: 1,
-                      borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"),
-                      borderRadius: 7,
-                      backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 145 }}>
-                      <Text style={[os.text, { fontWeight: "600" }]}>{l.name}</Text>
-                      <Text style={[
-                        os.muted,
-                        order && getOrderStatusLabel(order) === "Возвращён на доработку"
-                          ? { color: "#E58A19", fontWeight: "600" }
-                          : order?.status === "submitted" || order?.status === "approved"
-                            ? { color: "#22A06B", fontWeight: "600" }
-                            : null
-                      ]}>
-                        {order ? getOrderStatusLabel(order) : "Заказ ещё не создан"}
-                      </Text>
-                      {order && getOrderStatusLabel(order) === "Возвращён на доработку" && (
-                        <Text style={[os.muted, { color: "#E58A19", fontSize: 12, marginTop: 4 }]}>
-                          {order.manager_comment || "Не набрана общая минимальная сумма поставщика."}
-                        </Text>
-                      )}
-                    </View>
-                    {submitted ? (
-                      <OButton
-                        title="Подтвердить заказ"
-                        disabled={busy}
-                        onPress={() => void approveOrder(order)}
-                      />
-                    ) : order && ["draft", "revision_requested"].includes(order.status) ? (
-                      <OButton
-                        title="Забрать заказ"
-                        disabled={busy || loading}
-                        onPress={() => forceApproveOrder(order)}
-                      />
-                    ) : approved && order ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                        <Text style={[os.muted, { color: (bmMode === 'light' ? '#187747' : "#87c99b") }]}>✓ Подтверждён</Text>
-                        <OButton
-                          title="Отменить подтверждение"
-                          disabled={busy}
-                          onPress={() => void returnOrderToBartender(order)}
-                        />
-                      </View>
-                    ) : (
-                      <Text style={os.muted}>Ожидает отправки</Text>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          )}
           </View>
         }
       />
+      </>
     );
   }
 
@@ -1083,6 +1138,7 @@ export function OrdersAdmin({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={os.content}
     >
+      {renderTakeOrderDialog()}
       <Choice
         value={tab}
         options={[
@@ -1124,6 +1180,7 @@ export function OrdersAdmin({
         </View>
       ) : tab === "orders" ? (
         <>
+          {renderRestaurantManagement()}
           <Text style={os.title}>Сводный заказ</Text>
           <Text style={os.muted}>
             Сводка всех заказов, включая черновики. При включении галочки
@@ -1273,97 +1330,7 @@ export function OrdersAdmin({
             Итог сводки с черновиками:{" "}
             {[...rows.values()].reduce((n, r) => n + r.amount, 0).toFixed(2)} ₽
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            
-            <OrderCycleManager
-              key={checkRefresh}
-              selected={selectedCycle}
-              week={week}
-              disabled={loading || busy || exporting}
-              onSelect={(cycle) => {
-                if (loading || busy || exporting) return;
 
-                if (
-                  cycle.status !== "open"
-                ) return;
-
-                setCheckFeedback("");
-                setSelectedCycle(cycle);
-              }}
-            />
-<Text style={os.heading}>Рестораны · {selectedCycle?.name ?? week}</Text>
-            {renderOrderCheckActions()}
-          </View>
-          {!loading && (
-            <View style={{ gap: 5 }}>
-              {context.locations.map((l) => {
-                const order = orders.find((o) => o.location_id === l.id);
-                const submitted = order?.status === "submitted";
-                const approved = order?.status === "approved";
-                return (
-                  <View
-                    key={l.id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      paddingVertical: 7,
-                      paddingHorizontal: 10,
-                      borderWidth: 1,
-                      borderColor: (bmMode === 'winter' ? palettes.winter.border : bmMode === 'light' ? '#DDDDDD' : "#383a40"),
-                      borderRadius: 7,
-                      backgroundColor: (bmMode === 'winter' ? palettes.winter.surface : bmMode === 'light' ? '#F5F5F5' : "#202226"),
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 145 }}>
-                      <Text style={[os.text, { fontWeight: "600" }]}>{l.name}</Text>
-                      <Text style={[
-                        os.muted,
-                        order && getOrderStatusLabel(order) === "Возвращён на доработку"
-                          ? { color: "#E58A19", fontWeight: "600" }
-                          : order?.status === "submitted" || order?.status === "approved"
-                            ? { color: "#22A06B", fontWeight: "600" }
-                            : null
-                      ]}>
-                        {order ? getOrderStatusLabel(order) : "Заказ ещё не создан"}
-                      </Text>
-                      {order && getOrderStatusLabel(order) === "Возвращён на доработку" && (
-                        <Text style={[os.muted, { color: "#E58A19", fontSize: 12, marginTop: 4 }]}>
-                          {order.manager_comment || "Не набрана общая минимальная сумма поставщика."}
-                        </Text>
-                      )}
-                    </View>
-                    {submitted ? (
-                      <OButton
-                        title="Подтвердить заказ"
-                        disabled={busy}
-                        onPress={() => void approveOrder(order)}
-                      />
-                    ) : order && ["draft", "revision_requested"].includes(order.status) ? (
-                      <OButton
-                        title="Забрать заказ"
-                        disabled={busy || loading}
-                        onPress={() => forceApproveOrder(order)}
-                      />
-                    ) : approved && order ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                        <Text style={[os.muted, { color: (bmMode === 'light' ? '#187747' : "#87c99b") }]}>✓ Подтверждён</Text>
-                        <OButton
-                          title="Отменить подтверждение"
-                          disabled={busy}
-                          onPress={() => void returnOrderToBartender(order)}
-                        />
-                      </View>
-                    ) : (
-                      <Text style={os.muted}>Ожидает отправки</Text>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          )}
         </>
       ) : (
         <>
@@ -1515,7 +1482,7 @@ export function OrdersAdmin({
                           justifyContent: "center",
                           paddingVertical: 8,
                         }}>
-                          
+
                           <Pressable
                             accessibilityRole="checkbox"
                             accessibilityLabel={
