@@ -209,6 +209,8 @@ function processTransferCloseJob(book,matrix,url,exportToken,receiptToken) {
     if(!transferCloseMarked(matrix,job.id)) throw Error('Google не подтвердил атомарное обновление');
     const reserve=transferReservePlan(matrix).map(b=>({sender:b.sender,blank:b.blank.length}));
     if(reserve.length!==8 || reserve.some(b=>b.blank!==3)) throw Error('Проверка трёх свободных строк не пройдена: '+JSON.stringify(reserve));
+    restoreTransferCatalogRulesLocked(matrix);
+    SpreadsheetApp.flush();
     props.setProperties({TRANSFER_PERIOD_START:period.start,TRANSFER_PERIOD_END:period.end});
     transferCloseAction(url,receiptToken,'complete-close',{id:job.id});
     props.deleteProperty(TRANSFER_CLOSE_BUSY);
