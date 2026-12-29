@@ -3,7 +3,7 @@ const BOOK = '1XpEMWM_ic2eEruqCYpYloklPLsdsakChW6WQooe0lwY';
 const TABS = {"Озерки":924390137,"Васька":196829976,"Восход":325246496,"Фьюче":0,"Площадь":2030720532,"ЮЗ":1752651324,"Победа":1664528142};
 const endpoint = 'https://cdiunbffdbyzmmthehic.supabase.co/rest/v1/rpc/bm_sheet_dec26';
 
-function exchange(tab, rows, month) {
+function exchange(tab, rows, month, job) {
   const props = PropertiesService.getScriptProperties();
   const api = props.getProperty('PUBLISHABLE_KEY');
   if (!api || !api.startsWith('sb_publishable_')) throw Error('Проверьте PUBLISHABLE_KEY');
@@ -22,9 +22,9 @@ function exchange(tab, rows, month) {
     if(!token) throw Error('Нет сеанса Supabase');
     cache.put('sheet_session',token,Math.max(1,Math.min(3000,session.expires_in-120)));
   }
-  const res = UrlFetchApp.fetch(month ? endpoint.replace('bm_sheet_dec26','bm_sheet_month') : endpoint, {
+  const res = UrlFetchApp.fetch(job ? endpoint.replace('bm_sheet_dec26','bm_writeoff_export_worker') : month ? endpoint.replace('bm_sheet_dec26','bm_sheet_month') : endpoint, {
     method:'post', contentType:'application/json', headers:{apikey:api,Authorization:'Bearer '+token},
-    payload:JSON.stringify({p_tab:tab,p_rows:rows,p_month:month && month+'-01'}),muteHttpExceptions:true
+    payload:JSON.stringify(job || {p_tab:tab,p_rows:rows,p_month:month && month+'-01'}),muteHttpExceptions:true
   });
   if (res.getResponseCode() !== 200) {
     if(res.getResponseCode()===401) cache.remove('sheet_session');
@@ -241,6 +241,7 @@ function runExchange(apply) {
     const now=Utilities.formatDate(new Date(),'Europe/Moscow','yyyy-MM-dd-HH');
     const current=now.slice(0,7);
     const props=PropertiesService.getScriptProperties();
+    if(apply && props.getProperty('EXPORT_ENABLED')==='1' && recoverExport(props)) return;
     const previous=shiftMonth(current,-1);
     const catchup=props.getProperty('lastCatchup')!==now;
     const spec=activeWriteoffSpec(props), today=now.slice(0,10);
@@ -274,6 +275,7 @@ function runExchange(apply) {
       catch(e) { console.error(month+' '+e.message); failures.push(month); }
     }
     if(apply && !failures.length && catchup) props.setProperty('lastCatchup',now);
+    if(apply && !failures.length && props.getProperty('EXPORT_ENABLED')==='1') processExport(spec,props);
     if(failures.length) throw Error('Проверьте журнал: '+failures.join(', '));
   } finally { lock.releaseLock(); }
 }
@@ -447,4 +449,131 @@ function monthlySheet(meta,month,apply) {
     return;
   }
   throw Error('Повторите синхронизацию');
+}
+
+
+function exportRPC(p_action,p_id=null,p_value=null,p_hash=null) {
+  return exchange(null,null,null,{p_action,p_id,p_value,p_hash});
+}
+function exportGrid(id,tab,count) {
+  return Sheets.Spreadsheets.Values.get(id,"'"+tab+"'!A1:"+columnLetter(4+count),{valueRenderOption:'FORMULA'}).values||[];
+}
+function exportSlice(grid,offset,count) {
+  return grid.map(row=>Array.from({length:3+count},(_,i)=>row[i<3?i:i+offset]??''));
+}
+function exportHash(data) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(data)));
+}
+function exportRangeRequests(sheetId,grid,size,offset,count) {
+  if(offset<0||count<1||offset+count>size) throw Error('Диапазон вне отчёта');
+  const req=[];
+  const cut=(startIndex,endIndex)=>req.push({deleteDimension:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex}}});
+  if(offset+count<size) cut(3+offset+count,3+size);
+  if(offset) cut(3,3+offset);
+  grid.forEach((row,i)=>{
+    if(i<2||!row[3+size]) return;
+    const n=i+1;
+    if(!new RegExp('^=SUM\\([A-Z]+'+n+':[A-Z]+'+n+'\\)$','i').test(row[3+size])) throw Error('Проверьте итог строки '+n);
+    req.push({updateCells:{start:{sheetId,rowIndex:i,columnIndex:3+count},rows:[{values:[{userEnteredValue:{
+      formulaValue:'=SUM(D'+n+':'+columnLetter(count+3)+n+')'}}]}],fields:'userEnteredValue'}});
+  });
+  return req;
+}
+function makeExport(j,grids,size,offset,count) {
+  const title='Списания '+j.first_day+' — '+j.last_day;
+  const book=Sheets.Spreadsheets.create({properties:{title,locale:'ru_RU',timeZone:'Europe/Moscow'}});
+  const id=book.spreadsheetId,requests=[];
+  for(const [tab,source] of Object.entries(TABS)){
+    const sheetId=Sheets.Spreadsheets.Sheets.copyTo({destinationSpreadsheetId:id},BOOK,source).sheetId;
+    requests.push({updateSheetProperties:{properties:{sheetId,title:tab},fields:'title'}},
+      ...exportRangeRequests(sheetId,grids[tab],size,offset,count));
+  }
+  requests.push({deleteSheet:{sheetId:book.sheets[0].properties.sheetId}});
+  Sheets.Spreadsheets.batchUpdate({requests},id);
+  verifyExport(id,grids,offset,count);
+  return id;
+}
+function verifyExport(id,grids,offset,count){
+  for(const tab of Object.keys(TABS)){
+    const a=exportSlice(exportGrid(id,tab,count),0,count);
+    const b=exportSlice(grids[tab],offset,count);
+    if(exportHash(a)!==exportHash(b)) throw Error('Проверьте копию: '+tab);
+  }
+}
+function nextWriteoffPeriod(j) {
+  const first=new Date(j.last_day+'T00:00:00Z');
+  first.setUTCDate(first.getUTCDate()+1);
+  const end=j.last_day<j.source_end?j.source_end:
+    new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).toISOString().slice(0,10);
+  return activeWriteoffPeriod(first.toISOString().slice(0,10),end);
+}
+function exportApplied(id) {
+  const m=Sheets.Spreadsheets.get(BOOK,{fields:'developerMetadata(metadataKey,metadataValue)'});
+  return (m.developerMetadata||[]).some(x=>x.metadataKey==='writeoff_close'&&x.metadataValue===id);
+}
+function finishExport(j,props){
+  const next=nextWriteoffPeriod(j);
+  props.setProperties({WRITEOFF_PERIOD_START:next.start,WRITEOFF_PERIOD_END:next.end});
+  exportRPC('finish',j.id);
+}
+function recoverExport(props){
+  const j=exportRPC('read');
+  if(j.state!=='applying') return false;
+  if(exportApplied(j.id)) finishExport(j,props);
+  else exportRPC('abort',j.id,'Смена периода не выполнена. Повторите выгрузку.');
+  return true;
+}
+function processExport(spec,props){
+  const j=exportRPC('read');
+  if(!['queued','closing'].includes(j.state)) return;
+  let prepared=false;
+  try {
+    if(j.source_start!==spec.start||j.source_end!==spec.end) throw Error('Период изменился');
+    const size=spec.dates.length,offset=spec.dates.indexOf(j.first_day),count=spec.dates.indexOf(j.last_day)-offset+1;
+    const read=()=>Object.fromEntries(Object.keys(TABS).map(tab=>[tab,exportGrid(BOOK,tab,size)]));
+    const grids=read(),hash=j.current_rev+':'+exportHash(grids);
+    for(const [tab,g] of Object.entries(grids)){
+      if(!spec.dates.every((d,i)=>Number(g[1][3+i])===Number(d.slice(-2)))||g[1][3+size]!=='Итого:') throw Error('Проверьте даты '+tab);
+    }
+    if(j.state==='queued'){
+      const id=makeExport(j,grids,size,offset,count);
+      if(exportHash(read())!==exportHash(grids)) throw Error('Листы изменились');
+      exportRPC('ready',j.id,id,hash);
+      return;
+    }
+    if(offset!==0||hash!==j.digest) throw Error('После скачивания данные изменились');
+    verifyExport(j.file_id,grids,offset,count);
+    const next=nextWriteoffPeriod(j),requests=[];
+    for(const [tab,sheetId] of Object.entries(TABS)){
+      const grid=grids[tab];
+      const review=JSON.parse(props.getProperty('writeoff_review_'+sheetId)||'[]');
+      if(grid.slice(2).some(row=>review.includes(normalized(row[0]))&&row.slice(3,3+count).some(x=>x!==''&&x!=null)))
+        throw Error('Ручная проверка: '+tab);
+      if(count<size) requests.push(...exportRangeRequests(sheetId,grid,size,count,size-count));
+      else {
+        const len=next.dates.length;
+        if(len>size) requests.push({insertDimension:{range:{sheetId,dimension:'COLUMNS',startIndex:3+size,endIndex:3+len},inheritFromBefore:true}});
+        if(len<size) requests.push({deleteDimension:{range:{sheetId,dimension:'COLUMNS',startIndex:3+len,endIndex:3+size}}});
+        requests.push({updateCells:{start:{sheetId,rowIndex:1,columnIndex:3},rows:[{values:next.dates.map(d=>({userEnteredValue:{numberValue:Number(d.slice(-2))}}))}],fields:'userEnteredValue'}},
+          {updateCells:{range:{sheetId,startRowIndex:2,startColumnIndex:3,endColumnIndex:3+len},rows:[],fields:'userEnteredValue,note,dataValidation'}});
+        requests.push(...exportRangeRequests(sheetId,grid,size,0,size).map(r=>{
+          const u=r.updateCells,n=u.start.rowIndex+1;
+          u.start.columnIndex=len+3;
+          u.rows[0].values[0].userEnteredValue.formulaValue='=SUM(D'+n+':'+columnLetter(len+3)+n+')';
+          return r;
+        }));
+      }
+    }
+    const names='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ');
+    requests.push({updateSpreadsheetProperties:{properties:{title:'Списания Бар '+names[Number(next.end.slice(5,7))-1]+' '+next.end.slice(0,4)},fields:'title'}},
+      {createDeveloperMetadata:{developerMetadata:{metadataKey:'writeoff_close',metadataValue:j.id,location:{spreadsheet:true},visibility:'DOCUMENT'}}});
+    exportRPC('prepare',j.id,null,hash);
+    prepared=true;
+    if(exportHash(read())!==exportHash(grids)) throw Error('Листы изменились');
+    Sheets.Spreadsheets.batchUpdate({requests},BOOK);
+    finishExport(j,props);
+  } catch(e) {
+    if(!prepared) exportRPC('fail',j.id,/^(Ручная проверка|Проверьте |После скачивания|Листы изменились)/.test(e.message)?e.message:'Не удалось проверить таблицу. Повторите выгрузку.');
+    throw e;
+  }
 }
