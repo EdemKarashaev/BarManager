@@ -73,6 +73,41 @@ function maintainTransferRowReserveLocked(sheet) {
       }
     }
   }
+  restoreTransferCatalogRulesLocked(sheet);
   SpreadsheetApp.flush();
   console.log(JSON.stringify(transferReservePlan(sheet).map(b => ({sender:b.sender, blank:b.blank.length, protectedRows:b.protectedRows.length})), null, 2));
+}
+
+/** Rebuild row-dependent catalog validation after structural changes.
+ * Never modifies transfer values, notes, or receipt status cells. */
+function restoreTransferCatalogRulesLocked(sheet) {
+  const book = sheet.getParent();
+  const catalog = book.getSheetByName('Справочник');
+  const lists = book.getSheetByName('Списки по дате');
+  if (!catalog || !lists) throw Error('Не найден справочник или Списки по дате');
+  const blocks = transferReservePlan(sheet);
+  if (!blocks.length) return;
+  const count = Math.max(...blocks.map(b => b.end)) - 2;
+  const width = Math.max(1, catalog.getLastRow() - 1);
+  if (lists.getMaxRows() < count) lists.insertRowsAfter(lists.getMaxRows(), count - lists.getMaxRows());
+  if (lists.getMaxColumns() < width) lists.insertColumnsAfter(lists.getMaxColumns(), width - lists.getMaxColumns());
+  const name = sheet.getName().replace(/'/g, "''");
+  const formula = '=IF(IFERROR(ISNUMBER(INDIRECT("\'' + name + '\'!C"&ROW()+2)),FALSE),TRANSPOSE(FILTER(\'Справочник\'!$A$2:$A,\'Справочник\'!$A$2:$A<>"")),"")';
+  const anchors = lists.getRange(1,1,count,1);
+  const old = anchors.getFormulas();
+  if (old.some(r => r[0] !== formula)) anchors.setFormulas(Array.from({length:count},()=>[formula]));
+  const rules = Array.from({length:count},(_,i)=>[SpreadsheetApp.newDataValidation()
+    .requireValueInRange(lists.getRange(i+1,1,1,width),true)
+    .setAllowInvalid(false)
+    .setHelpText('Сначала укажите дату отправки в столбце C, затем выберите наименование товара.')
+    .build()]);
+  const products = sheet.getRange(3,4,count,1);
+  const existing = products.getDataValidations();
+  const same = existing.every((row,i)=>{
+    const rule=row[0];
+    if(!rule || rule.getAllowInvalid() || rule.getCriteriaType()!==SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) return false;
+    const args=rule.getCriteriaValues(), range=args[0];
+    return range.getSheet().getSheetId()===lists.getSheetId() && range.getRow()===i+1 && range.getColumn()===1 && range.getNumColumns()===width && args[1]===true && rule.getHelpText()===rules[i][0].getHelpText();
+  });
+  if(!same) products.setDataValidations(rules);
 }
