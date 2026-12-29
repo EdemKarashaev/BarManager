@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { exportAllWriteoffs } from '@/lib/writeoff-excel';
@@ -54,19 +54,7 @@ export function MonthlyWriteoffs({ location, locations, dates, days, rules, prod
     }
   }
 
-  async function downloadSheet() {
-    setExporting(true);
-    setError('');
-    try {
-      // Google enforces workbook access and exports all tabs with their formatting.
-      await Linking.openURL('https://docs.google.com/spreadsheets/d/1XpEMWM_ic2eEruqCYpYloklPLsdsakChW6WQooe0lwY/export?format=xlsx');
-      onSaved();
-    } catch {
-      setError('Не удалось открыть Google Таблицы. Проверьте вход в аккаунт с доступом к списаниям.');
-    } finally {
-      setExporting(false);
-    }
-  }
+  const [exportOpen, setExportOpen] = useState(false);
 
   async function download() {
     setExporting(true);
@@ -84,7 +72,8 @@ export function MonthlyWriteoffs({ location, locations, dates, days, rules, prod
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffButton title={monthName[0].toUpperCase() + monthName.slice(1)} selected onPress={onSaved} />
-        <WriteoffButton title="Скачать списания (.xlsx)" primary disabled={exporting || !!toggling} onPress={() => void downloadSheet()} />
+        <WriteoffButton title="Скачать списания (.xlsx)" primary disabled={exporting || !!toggling} onPress={() => setExportOpen(true)} />
+        {exportOpen && <ExportDialog dates={dates} dismiss={() => setExportOpen(false)} refresh={onSaved} />}
         <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
           {writeoffDateLabel(dates[0])} — {writeoffDateLabel(dates[dates.length - 1])}
         </Text>
@@ -274,4 +263,103 @@ function AdminWriteoffEditor({ editor, locationId, onSaved, onClose }: {
       </ScrollView>
     </WriteoffDialog>
   );
+}
+
+
+type ExportJob = {
+  id: string; first_day: string; last_day: string; state: string;
+  file_id: string | null; problem: string | null;
+};
+const displayDay = (day: string) => day.split('-').reverse().join('.');
+const parseDay = (day: string) => day.trim().split('.').reverse().join('-');
+
+function ExportDialog({ dates, dismiss, refresh }: {
+  dates: string[]; dismiss: () => void; refresh: () => void;
+}) {
+  const start = dates[0], end = dates[dates.length - 1];
+  const [from, setFrom] = useState(displayDay(start));
+  const [to, setTo] = useState(displayDay(end));
+  const [job, setJob] = useState<ExportJob | null>(null);
+  const [opened, setOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [watch, setWatch] = useState('latest');
+  const first = parseDay(from), last = parseDay(to);
+  const valid = dates.includes(first) && dates.includes(last) && first <= last;
+  const eligible = valid && first === start && last <= writeoffToday();
+  const next = new Date((valid ? last : end) + 'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate() + 1);
+  const nextStart = next.toISOString().slice(0, 10);
+  const nextEnd = last < end ? end : new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth()+1, 0)).toISOString().slice(0,10);
+
+  useEffect(() => {
+    if (!watch) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      let query = supabase.from('bm_writeoff_exports')
+        .select('id,first_day,last_day,state,file_id,problem');
+      if (watch === 'latest') query = query.eq('source_start',start).eq('source_end',end);
+      else query = query.eq('id',watch);
+      const { data, error } = await query.order('created_at',{ascending:false}).limit(1).maybeSingle();
+      if (stopped) return;
+      if (error) { setError(writeoffError(error)); setWatch(''); return; }
+      if (!data || data.state === 'done') {
+        setWatch('');
+        if (data) { dismiss(); refresh(); }
+        return;
+      }
+      setJob(data);
+      setFrom(displayDay(data.first_day));
+      setTo(displayDay(data.last_day));
+      if (['queued','closing','applying'].includes(data.state)) timer = setTimeout(check, 12000);
+      else setWatch('');
+    }
+    void check();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [watch,start,end]);
+
+  async function request(close: boolean) {
+    if (!valid || busy || watch || (close && (!eligible || !opened || !job))) return;
+    setBusy(true);
+    setError('');
+    try {
+      const {data,error} = await supabase.rpc('request_writeoff_export',{
+        p_first:first, p_last:last, p_close:close ? job!.id : null,
+      });
+      if (error) throw error;
+      setOpened(false);
+      setJob(null);
+      setWatch(data);
+    } catch (e) { setError(writeoffError(e)); }
+    finally { setBusy(false); }
+  }
+
+  return <WriteoffDialog title="Скачать списания" onClose={dismiss}>
+    <WriteoffText muted>Все рестораны · {displayDay(start)} — {displayDay(end)} включительно</WriteoffText>
+    <WriteoffText>Дата начала</WriteoffText>
+    <WriteoffInput accessibilityLabel="Дата начала" value={from} placeholder="ДД.ММ.ГГГГ" editable={!job && !busy && !watch} onChangeText={setFrom} />
+    <WriteoffText>Дата окончания</WriteoffText>
+    <WriteoffInput accessibilityLabel="Дата окончания" value={to} placeholder="ДД.ММ.ГГГГ" editable={!job && !busy && !watch} onChangeText={setTo} />
+    {!valid && <WriteoffText>Проверьте даты и их порядок в пределах периода.</WriteoffText>}
+    {!!error && <WriteoffText>{error}</WriteoffText>}
+    {!!watch && <WriteoffText>{job?.state === 'queued' ? 'Готовим файл' : job ? 'Обновляем таблицу' : 'Проверяем запрос'}… Можно закрыть окно и вернуться через 5 минут.</WriteoffText>}
+    {!watch && !job && <WriteoffButton primary title="Подготовить файл" disabled={!valid || busy} onPress={() => void request(false)} />}
+    {!watch && job?.state === 'ready' && job.file_id && <>
+      <WriteoffButton primary title="Скачать .xlsx" disabled={busy} onPress={async () => {
+        try {
+          await Linking.openURL('https://docs.google.com/spreadsheets/d/' + job.file_id + '/export?format=xlsx');
+          setOpened(true);
+        } catch { setError('Проверьте доступ к файлу в Google.'); }
+      }} />
+      {eligible ? <>
+        <WriteoffText>После подтверждения выбранные дни уйдут в архив. Новый период с {displayDay(nextStart)} по {displayDay(nextEnd)}.</WriteoffText>
+        {opened && <WriteoffButton title="Файл сохранён · обновить таблицу" disabled={busy} onPress={() => void request(true)} />}
+      </> : <WriteoffText muted>Только скачивание. Для закрытия выберите дни с начала периода по дату не позднее сегодняшней.</WriteoffText>}
+    </>}
+    {job?.problem && <WriteoffText>{job.problem}</WriteoffText>}
+    {!watch && job && <WriteoffButton title="Выбрать даты заново" disabled={busy} onPress={() => {
+      setOpened(false); setJob(null); setError('');
+    }} />}
+  </WriteoffDialog>;
 }
