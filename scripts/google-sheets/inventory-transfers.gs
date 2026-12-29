@@ -820,14 +820,13 @@ function transferInActivePeriod(day, status, period) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   // Preserve the old production behaviour until a period is explicitly activated.
   if (!period) return day.startsWith('2026-12-');
-  if (PropertiesService.getScriptProperties().getProperty('TRANSFER_CLOSE_ENABLED') === 'true') return status !== 'draft';
-  return status !== 'draft' && ((day >= period.start && day <= period.end) || !['completed','cancelled'].includes(status));
+  return status !== 'draft' && day >= period.start && day <= period.end;
 }
 function testTransferPeriodRules() {
   const period = validateTransferPeriod({start:'2026-12-28',end:'2027-01-31'});
   const cases = [
-    ['2026-12-27','completed',false],['2026-12-27','pending_receipt',true],
-    ['2026-11-30','pending_sender',true],['2026-12-01','disputed',true],
+    ['2026-12-27','completed',false],['2026-12-27','pending_receipt',false],
+    ['2026-11-30','pending_sender',false],['2026-12-01','disputed',false],
     ['2026-12-28','completed',true],['2027-01-31','completed',true],
     ['2027-02-01','completed',false],['2026-12-27','cancelled',false]
   ];
