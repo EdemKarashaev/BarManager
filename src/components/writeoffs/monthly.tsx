@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { exportAllWriteoffs } from '@/lib/writeoff-excel';
 import {
-  changeWriteoffMonth, parseWriteoffQuantity, setWriteoffRowHidden, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
-  writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffReportRows, writeoffStatusLabel, writeoffToday,
+  parseWriteoffQuantity, setWriteoffRowHidden, type WriteoffCatalogItem, type WriteoffDay, type WriteoffLocation, type WriteoffRule,
+  writeoffDateLabel, writeoffError, writeoffReportRows, writeoffStatusLabel, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAppTheme } from '@/providers/theme';
 import { WriteoffButton, WriteoffDialog, WriteoffInput, WriteoffPhoto, WriteoffText } from './controls';
@@ -15,9 +15,9 @@ type Editor = { kind: 'rule'; row: WriteoffRule } | { kind: 'cell'; row: Writeof
 const DATE_WIDTH = 72;
 const ROW_HEIGHT = 53;
 
-export function MonthlyWriteoffs({ location, locations, month, days, rules, products, onMonth, onSaved }: {
-  location: WriteoffLocation; locations: WriteoffLocation[]; month: string; days: WriteoffDay[]; rules: WriteoffRule[]; products: WriteoffCatalogItem[];
-  onMonth: (month: string) => void; onSaved: () => void;
+export function MonthlyWriteoffs({ location, locations, dates, days, rules, products, onSaved }: {
+  location: WriteoffLocation; locations: WriteoffLocation[]; dates: string[]; days: WriteoffDay[]; rules: WriteoffRule[]; products: WriteoffCatalogItem[];
+  onSaved: () => void;
 }) {
   const { colors, mode } = useAppTheme();
   const { width } = useWindowDimensions();
@@ -30,8 +30,8 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
   const [toggling, setToggling] = useState<string | null>(null);
   const [error, setError] = useState('');
   const today = writeoffToday();
-  const preview = month > today.slice(0, 7);
-  const dates = writeoffMonthDays(month);
+  const monthName = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(dates[dates.length - 1]));
+  const preview = dates[0] > today;
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);
   const rows = allRows.filter(row => row.is_active && row.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
@@ -54,11 +54,25 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
     }
   }
 
+  async function downloadSheet() {
+    setExporting(true);
+    setError('');
+    try {
+      // Google enforces workbook access and exports all tabs with their formatting.
+      await Linking.openURL('https://docs.google.com/spreadsheets/d/1XpEMWM_ic2eEruqCYpYloklPLsdsakChW6WQooe0lwY/export?format=xlsx');
+      onSaved();
+    } catch {
+      setError('Не удалось открыть Google Таблицы. Проверьте вход в аккаунт с доступом к списаниям.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function download() {
     setExporting(true);
     setError('');
     try {
-      await exportAllWriteoffs(locations, month, products);
+      await exportAllWriteoffs(locations, dates, products);
     } catch (reason) {
       setError(writeoffError(reason));
     } finally {
@@ -69,12 +83,12 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <WriteoffButton title="‹ Месяц" onPress={() => onMonth(changeWriteoffMonth(month, -1))} />
+        <WriteoffButton title={monthName[0].toUpperCase() + monthName.slice(1)} selected onPress={onSaved} />
+        <WriteoffButton title="Скачать списания (.xlsx)" primary disabled={exporting || !!toggling} onPress={() => void downloadSheet()} />
         <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
-          {new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))}
+          {writeoffDateLabel(dates[0])} — {writeoffDateLabel(dates[dates.length - 1])}
         </Text>
-        <WriteoffButton title="Месяц ›" onPress={() => onMonth(changeWriteoffMonth(month, 1))} />
-        <WriteoffButton title={exporting ? 'Выгрузка…' : 'Скачать все рестораны'} primary disabled={exporting || !!toggling} onPress={() => void download()} />
+        <WriteoffButton title="Отчёт за период из приложения" disabled={exporting || !!toggling} onPress={() => void download()} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <WriteoffInput accessibilityLabel="Найти позицию" placeholder="Поиск по названию" value={query} onChangeText={setQuery} style={{ flex: 1, minWidth: 150 }} />
@@ -122,7 +136,7 @@ export function MonthlyWriteoffs({ location, locations, month, days, rules, prod
             const draft = day?.status === 'draft';
             return (
               <View key={date} style={date === today ? { backgroundColor: mode === 'light' ? '#fff6ec' : '#2c211c' } : undefined}>
-                <GridCell width={DATE_WIDTH} header label={date.slice(-2) + (pending ? ' •' : draft ? ' ◦' : '')}
+                <GridCell width={DATE_WIDTH} header label={date.slice(-2) + '.' + date.slice(5, 7) + (pending ? ' •' : draft ? ' ◦' : '')}
                   accessibilityLabel={`${writeoffDateLabel(date)}${day ? ', ' + writeoffStatusLabel(day.status).toLowerCase() : ''}`}
                   onPress={day && date <= today ? () => setReview(date) : undefined} />
                 {rows.map(row => {

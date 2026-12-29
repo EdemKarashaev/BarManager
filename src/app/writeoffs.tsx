@@ -1,6 +1,7 @@
+import { supabase } from '@/lib/supabase';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WriteoffButton, WriteoffDialog, WriteoffText } from '@/components/writeoffs/controls';
 import { DailyWriteoffForm, DailyWriteoffReview } from '@/components/writeoffs/daily';
@@ -8,8 +9,8 @@ import { MonthlyWriteoffs } from '@/components/writeoffs/monthly';
 import { WriteoffSettingsTable } from '@/components/writeoffs/settings';
 import { usePermissions } from '@/lib/permissions';
 import {
-  changeWriteoffDate, changeWriteoffMonth, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffExtraDrafts, fetchWriteoffLocations,
-  fetchWriteoffRules, returnWriteoff, type WriteoffCatalogItem, type WriteoffDay, type WriteoffExtraDraft, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffMonthDays, writeoffToday,
+  changeWriteoffDate, fetchPendingWriteoffs, fetchWriteoffCatalog, fetchWriteoffDays, fetchWriteoffExtraDrafts, fetchWriteoffLocations,
+  fetchWriteoffRules, returnWriteoff, type WriteoffCatalogItem, type WriteoffDay, type WriteoffExtraDraft, type WriteoffLocation, type WriteoffRule, writeoffDateLabel, writeoffError, writeoffToday,
 } from '@/lib/writeoffs';
 import { useAuth } from '@/providers/auth';
 import { useAppTheme } from '@/providers/theme';
@@ -21,7 +22,7 @@ export default function WriteoffsScreen() {
   const { location: requestedLocation, date: requestedDate } = useLocalSearchParams<{ location?: string; date?: string }>();
   const [locations, setLocations] = useState<WriteoffLocation[] | null>(null);
   const [locationId, setLocationId] = useState('');
-  const [showSettings, setShowSettings] = useState(true);
+  const [section, setSection] = useState<'settings' | 'locations' | 'archive'>('settings');
   const admin = !!staff?.isAdmin;
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -63,11 +64,12 @@ export default function WriteoffsScreen() {
         ) : locations === null ? <ActivityIndicator color={colors.accent} /> : <>
           {admin && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              <WriteoffButton title="Общие настройки" selected={showSettings} onPress={() => setShowSettings(true)} />
-              <WriteoffButton title="По ресторанам" selected={!showSettings} onPress={() => setShowSettings(false)} />
+              <WriteoffButton title="Общие настройки" selected={section === 'settings'} onPress={() => setSection('settings')} />
+              <WriteoffButton title="По ресторанам" selected={section === 'locations'} onPress={() => setSection('locations')} />
+              <WriteoffButton title="Архив" selected={section === 'archive'} onPress={() => setSection('archive')} />
             </View>
           )}
-          {admin && showSettings ? <WriteoffSettingsTable /> : !location ? (
+          {admin && section === 'archive' ? <WriteoffArchives /> : admin && section === 'settings' ? <WriteoffSettingsTable /> : !location ? (
             <WriteoffText muted>За вашей учётной записью ещё не закреплён ресторан.</WriteoffText>
           ) : <>
             {locations.length > 1 ? (
@@ -95,7 +97,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
   const yesterday = changeWriteoffDate(today, -1);
   const twoDaysAgo = changeWriteoffDate(today, -2);
   const [date, setDate] = useState(initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate <= today ? initialDate : today);
-  const [month, setMonth] = useState(today.slice(0, 7));
+
   const [datePicker, setDatePicker] = useState(false);
   const [editing, setEditing] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -106,7 +108,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
     setReturning(false);
     setDatePicker(false);
   }
-  const [records, setRecords] = useState<{ rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; extraDrafts: WriteoffExtraDraft[]; version: number } | null>(null);
+  const [records, setRecords] = useState<{ dates: string[]; rules: WriteoffRule[]; days: WriteoffDay[]; pending: WriteoffDay[]; products: WriteoffCatalogItem[]; extraDrafts: WriteoffExtraDraft[]; version: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -119,19 +121,28 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
   useEffect(() => {
     if (!focused) return;
     let active = true;
-    const recent = changeWriteoffDate(today, -2);
-    const monthStart = today.slice(0, 7) + '-01';
-    const first = admin ? month + '-01' : monthStart < recent ? monthStart : recent;
-    const end = admin ? changeWriteoffMonth(month, 1) + '-01' : changeWriteoffDate(today, 1);
-    void Promise.all([
-      fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
-      senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-      admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
-      admin ? Promise.resolve([]) : fetchWriteoffExtraDrafts(location.id, userId, first, end),
-    ]).then(([rules, days, pending, products, extraDrafts]) => {
+    async function loadPeriod() {
+      const { data, error } = await supabase.from('bm_writeoff_period')
+        .select('period_start,period_end').eq('singleton', true).single();
+      if (error) throw error;
+      const first: string = data.period_start;
+      const end = changeWriteoffDate(data.period_end, 1);
+      const dates: string[] = [];
+      for (let d = first; d < end; d = changeWriteoffDate(d, 1)) dates.push(d);
+      if (!dates.length) throw new Error('Проверьте период списаний');
+      const [rules, days, pending, products, extraDrafts] = await Promise.all([
+        fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
+        senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
+        admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
+        admin ? Promise.resolve([]) : fetchWriteoffExtraDrafts(location.id, userId, first, end),
+      ]);
+      return { dates, rules, days, pending: pending.filter(report => dates.includes(report.work_date)), products, extraDrafts, version };
+    }
+    void loadPeriod().then(result => {
       if (active) {
         setError('');
-        setRecords({ rules, days, pending, products, extraDrafts, version });
+        setRecords(result);
+        setDate(current => result.dates.includes(current) ? current : today);
       }
     }, reason => {
       if (active) setError(writeoffError(reason));
@@ -139,11 +150,11 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [admin, focused, month, today, location.id, senior, userId, version]);
+  }, [admin, focused, today, location.id, senior, userId, version]);
 
   const day = records?.days.find(item => item.work_date === date) ?? records?.pending.find(item => item.work_date === date);
   const canEdit = senior && !!day && day.status !== 'draft' && date.startsWith(today.slice(0, 7)) && date <= today;
-  const canSubmit = date <= today && (date >= twoDaysAgo || (senior && date.startsWith(today.slice(0, 7))));
+  const canSubmit = !!records?.dates.includes(date) && date <= today && (date >= twoDaysAgo || (senior && date.startsWith(today.slice(0, 7))));
   const canShowForm = (!day && canSubmit) || (editing && (canEdit || day?.can_continue));
 
   async function reopen(report: WriteoffDay) {
@@ -163,9 +174,9 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
     <View style={{ gap: 12 }}>
       {!admin && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => chooseDate(today)} />
-          <WriteoffButton title={`Вчера · ${writeoffDateLabel(yesterday)}`} selected={date === yesterday} onPress={() => chooseDate(yesterday)} />
-          <WriteoffButton title={`Позавчера · ${writeoffDateLabel(twoDaysAgo)}`} selected={date === twoDaysAgo} onPress={() => chooseDate(twoDaysAgo)} />
+          {records?.dates.includes(today) && <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => chooseDate(today)} />}
+          {records?.dates.includes(yesterday) && <WriteoffButton title={`Вчера · ${writeoffDateLabel(yesterday)}`} selected={date === yesterday} onPress={() => chooseDate(yesterday)} />}
+          {records?.dates.includes(twoDaysAgo) && <WriteoffButton title={`Позавчера · ${writeoffDateLabel(twoDaysAgo)}`} selected={date === twoDaysAgo} onPress={() => chooseDate(twoDaysAgo)} />}
           <WriteoffButton title="Выбрать дату" onPress={() => setDatePicker(true)} disabled={loading} />
         </View>
       )}
@@ -176,8 +187,8 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       {loading || !records ? (
         loading ? <ActivityIndicator color={colors.accent} /> : null
       ) : admin ? (
-        <MonthlyWriteoffs key={month} location={location} locations={locations} month={month} days={records.days} rules={records.rules} products={records.products}
-          onMonth={value => { setLoading(true); setMonth(value); }} onSaved={reload} />
+        <MonthlyWriteoffs key={records.dates.join()} location={location} locations={locations} dates={records.dates} days={records.days} rules={records.rules} products={records.products}
+          onSaved={reload} />
       ) : <>
         {records.pending.length > 0 && (
           <View style={{ gap: 6 }}>
@@ -223,11 +234,9 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
         </WriteoffDialog>
       )}
       {datePicker && (
-        <WriteoffDialog title={new Intl.DateTimeFormat('ru', {
-          month: 'long', year: 'numeric', timeZone: 'UTC',
-        }).format(new Date(today.slice(0, 7) + '-01T00:00:00Z'))} onClose={() => setDatePicker(false)}>
+        <WriteoffDialog title="Дни отчётного периода" onClose={() => setDatePicker(false)}>
           <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {writeoffMonthDays(today.slice(0, 7)).filter(value => value <= today &&
+            {(records?.dates ?? []).filter(value => value <= today &&
               (senior || value >= twoDaysAgo || records?.days.some(report => report.work_date === value && (report.can_return || report.can_continue)))).reverse().map(value => (
               <WriteoffButton key={value} title={writeoffDateLabel(value)}
                 selected={value === date} onPress={() => chooseDate(value)} />
@@ -237,4 +246,40 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       )}
     </View>
   );
+}
+
+function WriteoffArchives() {
+  const [rows, setRows] = useState<{period_start: string; period_end: string; spreadsheet_id: string}[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void supabase.from('bm_writeoff_archives').select('period_start,period_end,spreadsheet_id')
+      .order('period_end', {ascending: false}).then(({data, error}) => {
+        if (!active) return;
+        if (error) setError('Не удалось загрузить архив');
+        else setRows(data ?? []);
+        setBusy(false);
+      });
+    return () => { active = false; };
+  }, [retry]);
+  if (busy) return <ActivityIndicator />;
+  return <View style={{gap: 10, alignItems: 'flex-start'}}>
+    <WriteoffText muted>Закрытые периоды · Google Таблицы</WriteoffText>
+    {!!error && <WriteoffText alert>{error}</WriteoffText>}
+    {!!error && <WriteoffButton title="Повторить" onPress={() => {
+      setBusy(true);
+      setError('');
+      setRetry(i => i + 1);
+    }} />}
+    {!error && !rows.length && <WriteoffText muted>Архив пока пуст</WriteoffText>}
+    {rows.map(row => {
+      const month = new Intl.DateTimeFormat('ru', {month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(row.period_end));
+      return <WriteoffButton key={row.period_start}
+        title={month[0].toUpperCase() + month.slice(1) + ' · ' + writeoffDateLabel(row.period_start) + ' – ' + writeoffDateLabel(row.period_end)}
+        onPress={() => { void Linking.openURL('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(row.spreadsheet_id) + '/edit')
+          .catch(() => setError('Не удалось открыть Google Таблицы')); }} />;
+    })}
+  </View>;
 }

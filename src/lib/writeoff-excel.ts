@@ -1,16 +1,16 @@
 import * as XLSX from 'xlsx';
 import { shareBase64 } from '@/lib/order-excel-export';
 import {
-  changeWriteoffMonth, fetchWriteoffDays, fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffLocation,
-  writeoffDateLabel, writeoffMonthDays, writeoffReportRows, writeoffStatusLabel,
+  changeWriteoffDate, fetchWriteoffDays, fetchWriteoffRules, type WriteoffCatalogItem, type WriteoffLocation,
+  writeoffDateLabel, writeoffReportRows, writeoffStatusLabel,
 } from '@/lib/writeoffs';
 
-export async function exportAllWriteoffs(locations: WriteoffLocation[], month: string, catalog: WriteoffCatalogItem[]) {
+export async function exportAllWriteoffs(locations: WriteoffLocation[], dates: string[], catalog: WriteoffCatalogItem[]) {
   if (!locations.length) throw new Error('Нет ресторанов для выгрузки.');
 
-  const first = month + '-01';
-  const end = changeWriteoffMonth(month, 1) + '-01';
-  const dates = writeoffMonthDays(month);
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  const end = changeWriteoffDate(last, 1);
   const reports = await Promise.all(locations.map(async location => {
     const [rules, days] = await Promise.all([
       fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
@@ -28,7 +28,7 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
   for (const { location, days, rows } of reports) {
     const byDate = new Map(days.map(day => [day.work_date, day]));
     const grid = [
-      [location.name, month],
+      [location.name, writeoffDateLabel(first) + " — " + writeoffDateLabel(last)],
       ['Статус', '', '', ...dates.map(date => {
         const status = byDate.get(date)?.status;
         return status ? writeoffStatusLabel(status) : '';
@@ -66,7 +66,7 @@ export async function exportAllWriteoffs(locations: WriteoffLocation[], month: s
   XLSX.utils.book_append_sheet(workbook, detail, 'Подробности', true);
   await shareBase64(
     XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' }),
-    `Списания_все_рестораны_${month}.xlsx`,
+    `Списания_все_рестораны_${first}_${last}.xlsx`,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'Сохранить списания',
   );
