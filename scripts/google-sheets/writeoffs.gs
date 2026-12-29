@@ -448,4 +448,3 @@ function monthlySheet(meta,month,apply) {
   }
   throw Error('Повторите синхронизацию');
 }
-

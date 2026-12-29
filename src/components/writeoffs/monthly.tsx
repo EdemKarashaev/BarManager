@@ -30,7 +30,7 @@ export function MonthlyWriteoffs({ location, locations, dates, days, rules, prod
   const [toggling, setToggling] = useState<string | null>(null);
   const [error, setError] = useState('');
   const today = writeoffToday();
-  const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' }).format(new Date(dates[dates.length - 1]));
+  const monthName = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(dates[dates.length - 1]));
   const preview = dates[0] > today;
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);

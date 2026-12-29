@@ -131,12 +131,12 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
       for (let d = first; d < end; d = changeWriteoffDate(d, 1)) dates.push(d);
       if (!dates.length) throw new Error('Проверьте период списаний');
       const [rules, days, pending, products, extraDrafts] = await Promise.all([
-      fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
-      senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
-      admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
-      admin ? Promise.resolve([]) : fetchWriteoffExtraDrafts(location.id, userId, first, end),
-    ]);
-      return { dates, rules, days, pending, products, extraDrafts, version };
+        fetchWriteoffRules(location.id), fetchWriteoffDays(location.id, first, end),
+        senior && !admin ? fetchPendingWriteoffs(location.id) : Promise.resolve([]),
+        admin || senior ? fetchWriteoffCatalog(location.id) : Promise.resolve([]),
+        admin ? Promise.resolve([]) : fetchWriteoffExtraDrafts(location.id, userId, first, end),
+      ]);
+      return { dates, rules, days, pending: pending.filter(report => dates.includes(report.work_date)), products, extraDrafts, version };
     }
     void loadPeriod().then(result => {
       if (active) {
@@ -174,7 +174,7 @@ function WriteoffWorkspace({ location, locations, initialDate, admin, senior, us
     <View style={{ gap: 12 }}>
       {!admin && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => chooseDate(today)} />
+          {records?.dates.includes(today) && <WriteoffButton title={`Сегодня · ${writeoffDateLabel(today)}`} selected={date === today} onPress={() => chooseDate(today)} />}
           {records?.dates.includes(yesterday) && <WriteoffButton title={`Вчера · ${writeoffDateLabel(yesterday)}`} selected={date === yesterday} onPress={() => chooseDate(yesterday)} />}
           {records?.dates.includes(twoDaysAgo) && <WriteoffButton title={`Позавчера · ${writeoffDateLabel(twoDaysAgo)}`} selected={date === twoDaysAgo} onPress={() => chooseDate(twoDaysAgo)} />}
           <WriteoffButton title="Выбрать дату" onPress={() => setDatePicker(true)} disabled={loading} />
