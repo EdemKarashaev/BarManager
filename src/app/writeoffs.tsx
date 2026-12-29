@@ -255,8 +255,6 @@ function WriteoffArchives() {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
-    setBusy(true);
-    setError('');
     void supabase.from('bm_writeoff_archives').select('period_start,period_end,spreadsheet_id')
       .order('period_end', {ascending: false}).then(({data, error}) => {
         if (!active) return;
@@ -270,7 +268,11 @@ function WriteoffArchives() {
   return <View style={{gap: 10, alignItems: 'flex-start'}}>
     <WriteoffText muted>Закрытые периоды · Google Таблицы</WriteoffText>
     {!!error && <WriteoffText alert>{error}</WriteoffText>}
-    {!!error && <WriteoffButton title="Повторить" onPress={() => setRetry(i => i + 1)} />}
+    {!!error && <WriteoffButton title="Повторить" onPress={() => {
+      setBusy(true);
+      setError('');
+      setRetry(i => i + 1);
+    }} />}
     {!error && !rows.length && <WriteoffText muted>Архив пока пуст</WriteoffText>}
     {rows.map(row => {
       const month = new Intl.DateTimeFormat('ru', {month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(row.period_end));
