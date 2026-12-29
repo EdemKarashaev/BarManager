@@ -30,6 +30,7 @@ export function MonthlyWriteoffs({ location, locations, dates, days, rules, prod
   const [toggling, setToggling] = useState<string | null>(null);
   const [error, setError] = useState('');
   const today = writeoffToday();
+  const monthName = new Intl.DateTimeFormat('ru', { month: 'long', timeZone: 'UTC' }).format(new Date(dates[dates.length - 1]));
   const preview = dates[0] > today;
   const byDate = new Map(days.map(day => [day.work_date, day]));
   const allRows = writeoffReportRows(rules, days, products);
@@ -82,6 +83,7 @@ export function MonthlyWriteoffs({ location, locations, dates, days, rules, prod
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <WriteoffButton title={monthName[0].toUpperCase() + monthName.slice(1)} selected onPress={onSaved} />
         <WriteoffButton title="Скачать списания (.xlsx)" primary disabled={exporting || !!toggling} onPress={() => void downloadSheet()} />
         <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
           {writeoffDateLabel(dates[0])} — {writeoffDateLabel(dates[dates.length - 1])}
