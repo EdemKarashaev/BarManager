@@ -24,3 +24,7 @@ test('single day keeps name and unit, trims both sides and rebuilds totals',()=>
   assert.equal(r[2].updateCells.rows[0].values[0].userEnteredValue.formulaValue,'=SUM(D3:D3)');
   assert.throws(()=>ctx.exportRangeRequests(42,[],3,2,2));
 });
+test('ignore only trailing empty rows after trimming the exported dates',()=>{
+  const grid=[['tea', '', '', 1],[],['milk'],['','','','',9]];
+  assert.deepEqual(json(ctx.exportSlice(grid,0,1)),[['tea','','',1],['','','',''],['milk','','','']]);
+});
