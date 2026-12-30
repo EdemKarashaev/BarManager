@@ -736,14 +736,16 @@ export function OrdersAdmin({
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20, backgroundColor: "rgba(0,0,0,0.65)" }}>
           <View accessibilityViewIsModal style={[os.card, { width: "100%", maxWidth: 420 }]}>
             <Text accessibilityRole="header" style={os.heading}>Забрать заказ{name ? " · " + name : ""}?</Text>
-            <Text style={os.text}>Заказ ещё не отправлен или возвращён на доработку. Принять его в текущем состоянии?</Text>
+            <Text style={os.text}>{takeOrder && getOrderStatusLabel(takeOrder) === "Возвращён на доработку"
+              ? "Заказ возвращён на доработку."
+              : "Бармен ещё не отправил заказ."} Подтвердить заказ в текущем виде? Даже если сумма ниже минимума поставщика, система больше не вернёт этот заказ на доработку.</Text>
             {!hasItems && <Text accessibilityRole="alert" style={os.error}>Нельзя забрать пустой заказ.</Text>}
             {!!takeError && <Text accessibilityRole="alert" style={os.error}>{takeError}</Text>}
             <View style={[os.row, { justifyContent: "flex-end" }]}>
               <Pressable accessibilityRole="button" disabled={busy} onPress={closeTakeOrder} style={{ padding: 13 }}>
                 <Text style={os.text}>Отмена</Text>
               </Pressable>
-              <OButton title={reviewingOrderId ? "Принимаем…" : takeError ? "Обновить список" : "Забрать заказ"}
+              <OButton title={reviewingOrderId ? "Принимаем…" : takeError ? "Обновить список" : "Забрать и подтвердить"}
                 disabled={busy || loading || exporting || !takeOrder || !hasItems}
                 onPress={() => {
                   if (takeError) closeTakeOrder();
